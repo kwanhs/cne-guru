@@ -175,13 +175,7 @@ export class Auth {
           { error: "Unable to register. Try signing in with this email." },
           409,
         );
-      const platformEmail = request.headers
-        .get("oai-authenticated-user-email")
-        ?.trim()
-        .toLowerCase();
-      const platformId = request.headers.get("oai-authenticated-user-id");
-      const verified = platformEmail === email && !!platformId;
-      const id = verified ? platformId! : "account_" + crypto.randomUUID();
+      const id = "account_" + crypto.randomUUID();
       const encryptedEmail = JSON.stringify(
         await this.cipher.seal(email, "account:" + id),
       );
@@ -189,7 +183,7 @@ export class Auth {
         .prepare(
           "INSERT INTO accounts (id,email_hash,email,password_hash,salt,verified) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
         )
-        .bind(id, hash, encryptedEmail, derived, salt, verified ? 1 : 0)
+        .bind(id, hash, encryptedEmail, derived, salt, 0)
         .run();
       if (!result.meta.changes)
         return json({ error: "Unable to register. Try signing in." }, 409);
@@ -198,7 +192,7 @@ export class Auth {
         email: encryptedEmail,
         password_hash: derived,
         salt,
-        verified: verified ? 1 : 0,
+        verified: 0,
       };
     } else {
       const derived = await passwordHash(

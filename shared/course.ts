@@ -21,6 +21,7 @@ export interface CourseDetails {
   stage: number;
   instructions: string;
   zoom?: string;
+  streamPlayer?: string;
 }
 
 export interface Course extends CourseDetails {

@@ -1,3 +1,4 @@
+import { validPlayer } from "../shared/stream.ts";
 import type { Course, LearnerView, Participant } from "../shared/course.ts";
 import type { CourseStore } from "./store.ts";
 import type { CourseDatabase } from "./database.ts";
@@ -50,6 +51,12 @@ function validCourse(c: unknown): c is Course {
       ))
   )
     return false;
+  if (
+    c.streamPlayer !== undefined &&
+    c.streamPlayer !== "" &&
+    !validPlayer(c.streamPlayer)
+  )
+    return false;
   if (!Array.isArray(c.people) || c.people.length > 2000) return false;
   const emails = new Set();
   return c.people.every((p: unknown) => {
@@ -86,6 +93,13 @@ export async function courseApi(
   const owner = request.headers.get("oai-authenticated-user-id");
   if (!owner)
     return json({ error: "Sign in to open your course workspace." }, 401);
+  if (url.pathname.startsWith("/api/questions/"))
+    return providerQuestions(
+      request,
+      store,
+      owner,
+      url.pathname.slice("/api/questions/".length),
+    );
   if (url.pathname.startsWith("/api/links/"))
     return participantLink(
       request,
@@ -215,6 +229,7 @@ function learnerView(
     stage: c.stage,
     instructions: c.stage === 0 ? c.instructions : "",
     zoom: c.stage === 1 && p ? c.zoom : "",
+    streamPlayer: c.stage === 1 && p ? c.streamPlayer : undefined,
     email,
     person: p
       ? {
@@ -280,6 +295,58 @@ async function learnerApi(
       },
       409,
     );
+  if (record(body) && body.action === "ask") {
+    if (!person)
+      return json(
+        { error: "Register for this course to ask a question." },
+        403,
+      );
+    if (course.stage !== 1) return conflict();
+    const question =
+      typeof body.question === "string" ? body.question.trim() : "";
+    if (
+      !question ||
+      question.length > 600 ||
+      typeof body.id !== "string" ||
+      !/^[a-f0-9-]{36}$/.test(body.id)
+    )
+      return json({ error: "Enter a question of up to 600 characters." }, 422);
+    const result = await store.db
+      .prepare(
+        `INSERT INTO live_questions (id,owner,course,body,created)
+      SELECT ?,owner_id,course_id,?,? FROM courses WHERE owner_id=? AND course_id=? AND revision=?
+      AND (SELECT COUNT(*) FROM live_questions WHERE owner=? AND course=?) < 500
+      ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        body.id,
+        question,
+        Date.now(),
+        link.owner_id,
+        link.course_id,
+        row.revision,
+        link.owner_id,
+        link.course_id,
+      )
+      .run();
+    if (!result.meta.changes) {
+      const existing = await store.db
+        .prepare(
+          "SELECT id FROM live_questions WHERE id=? AND owner=? AND course=?",
+        )
+        .bind(body.id, link.owner_id, link.course_id)
+        .first();
+      if (!existing)
+        return json(
+          {
+            error:
+              "The course changed or the question queue is full. Refresh the course before retrying.",
+          },
+          409,
+        );
+    }
+    return json({ received: true });
+  }
   if (record(body) && body.action === "register") {
     if (person) return json(learnerView(course, person, email));
     if (course.stage !== 0) return conflict();
@@ -391,4 +458,43 @@ async function learnerApi(
   if (!self || (body.action === "evaluate" && !self.evaluated))
     return conflict();
   return json(learnerView(current, self, email));
+}
+
+async function providerQuestions(
+  request: Request,
+  store: CourseStore,
+  owner: string,
+  course: string,
+) {
+  if (!courseKey.test(course)) return json({ error: "Course not found." }, 404);
+  const db = store.db;
+  if (request.method === "GET") {
+    const { results } = await db
+      .prepare(
+        "SELECT id, body, answered FROM live_questions WHERE owner=? AND course=? ORDER BY answered, created, id",
+      )
+      .bind(owner, course)
+      .all<{ id: string; body: string; answered: number }>();
+    return json(
+      results.map((row) => ({
+        id: row.id,
+        answered: Boolean(row.answered),
+        question: row.body,
+      })),
+    );
+  }
+  if (request.method !== "POST" || !originWrite(request))
+    return json({ error: "Use the provider workspace." }, 403);
+  const body = await request.json().catch(() => null);
+  if (!record(body) || !string(body.id, 36))
+    return json({ error: "Choose a question." }, 422);
+  const result = await db
+    .prepare(
+      "UPDATE live_questions SET answered=1 WHERE owner=? AND course=? AND id=?",
+    )
+    .bind(owner, course, body.id)
+    .run();
+  return result.meta.changes
+    ? json({ answered: true })
+    : json({ error: "Question not found." }, 404);
 }

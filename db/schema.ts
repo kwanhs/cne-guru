@@ -1,5 +1,6 @@
 import {
   integer,
+  index,
   primaryKey,
   uniqueIndex,
   sqliteTable,
@@ -45,3 +46,16 @@ export const authLimits = sqliteTable("auth_limits", {
   attempts: integer("attempts").notNull(),
   expires: integer("expires").notNull(),
 });
+
+export const liveQuestions = sqliteTable(
+  "live_questions",
+  {
+    id: text("id").primaryKey(),
+    owner: text("owner").notNull(),
+    course: text("course").notNull(),
+    body: text("body").notNull(),
+    answered: integer("answered").notNull().default(0),
+    created: integer("created").notNull(),
+  },
+  (t) => [index("live_questions_course").on(t.owner, t.course, t.created)],
+);

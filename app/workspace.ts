@@ -1,3 +1,4 @@
+import { validPlayer } from "../shared/stream.ts";
 import { requireAccount } from "./auth.ts";
 import type {
   Course,
@@ -55,7 +56,7 @@ const steps = [
   },
   {
     title: "Live session",
-    tools: [],
+    tools: ["setup"],
     participant: "live",
     next: "End session & open evaluation",
   },
@@ -392,7 +393,7 @@ function render() {
     evaluation: "Course evaluation",
     certificate: "Your course certificate",
   };
-  const header = `<header class="head"><div>${page !== "overview" ? `<div class="context">${esc(course.course)}</div>` : ""}<h1>${esc(page === "overview" ? course.course : names[page] || titles[page])}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div></header>`;
+  const header = `<header class="head"><div>${page !== "overview" ? `<div class="context">${esc(course.course)}</div>` : ""}<h1>${esc(page === "overview" ? course.course : names[page] || titles[page])}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div></header>`;
   const selectViewer =
     participant && page !== "register" && course.people.length
       ? `<div class="tokenrow"><label>Preview as <select id="viewer">${course.people.map((p) => `<option ${p.email === viewer ? "selected" : ""} value="${esc(p.email)}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</select></label></div>`
@@ -416,7 +417,38 @@ function render() {
     selectViewer +
     sections[page]() +
     `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes last for this visit. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
+  void refreshQuestions();
 }
+let queueVersion = 0;
+async function refreshQuestions() {
+  const panel = document.querySelector<HTMLElement>("#liveQueue");
+  if (!panel || document.hidden) return;
+  const version = ++queueVersion;
+  try {
+    const items = await request<
+      { id: string; question: string; answered: boolean }[]
+    >("/api/questions/" + courseId);
+    if (!panel.isConnected || version !== queueVersion) return;
+    const html = items.length
+      ? items
+          .map(
+            (q) =>
+              `<article class="live-question"><p>${esc(q.question)}</p>${q.answered ? "<small>Answered live</small>" : button("Mark answered live", "answered", "", `data-id="${esc(q.id)}"`)} </article>`,
+          )
+          .join("")
+      : "<p>No questions yet.</p>";
+    if (panel.dataset.rendered !== html) {
+      panel.innerHTML = html;
+      panel.dataset.rendered = html;
+    }
+  } catch (error) {
+    if (panel.isConnected && version === queueVersion) {
+      panel.textContent = errorMessage(error);
+      delete panel.dataset.rendered;
+    }
+  }
+}
+window.setInterval(refreshQuestions, 5000);
 function overview() {
   const s = course.stage,
     stage = steps[s],
@@ -427,7 +459,7 @@ function overview() {
     issued = course.people.filter((p) => p.issued).length;
   const subtitles = [
     "Set up joining and payment details, then review the course roster.",
-    "Use the meeting link in participant preview to check how learners join.",
+    "Preview the broadcast and review incoming questions.",
     "Review the Zoom report while participants complete the course evaluation.",
     "Review each participant’s attendance and feedback status before issuing a sample certificate.",
   ];
@@ -456,12 +488,15 @@ function overview() {
             `<tr><td>${personCell(p)}</td><td>${p.paid ? "Paid" : "Awaiting payment"}</td></tr>`,
         ),
     )}</section>`;
+  if (s === 1 && !fileDemo)
+    h +=
+      '<section class="section"><h2>Participant questions</h2><div id="liveQueue" aria-live="polite">Loading questions…</div></section>';
   if (stage.next)
     h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
   return h;
 }
 function setup() {
-  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
 }
 const upload = (label: string, kind: string) =>
   `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
@@ -585,7 +620,7 @@ function participantScreen() {
   if (page === "register")
     return `<form id="registration" class="formcard"><h2>Register for this course</h2><label>Full name for your certificate<input required maxlength="160" name="name" autocomplete="name"></label><label>Email address<input type="email" required maxlength="254" name="email" autocomplete="email" ${learnerToken ? `readonly value="${esc(viewer)}"` : ""}></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(course.instructions)}</div><button class="primary">Register</button></form>`;
   if (page === "live")
-    return `<div class="public"><h2>The teaching session is live</h2>${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : "<p>The provider has not added a Zoom meeting link.</p>"}<p class="muted">The evaluation opens when the provider ends the session.</p></div>`;
+    return `<div class="public"><h2>The teaching session is live</h2>${validPlayer(course.streamPlayer) ? `<iframe class="stream-player" src="${esc(course.streamPlayer)}" title="Live course broadcast" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>` : ""}${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : course.streamPlayer ? "" : "<p>Waiting for the provider to add the broadcast link.</p>"}<p class="muted">The evaluation opens when the provider ends the session.</p></div>${learnerToken ? `<form id="liveQuestion" class="formcard"><label>Ask the presenter a question<textarea name="question" required maxlength="600"></textarea></label><button class="primary">Send question</button><p role="status"></p></form>` : ""}`;
   if (!who)
     return `<p class="empty">This course has no participant records to preview.</p>`;
   if (page === "evaluation")
@@ -714,6 +749,18 @@ async function handleAction(el: HTMLElement) {
   if (working || !course) return;
   if (learnerToken && act !== "print") return;
   switch (act) {
+    case "answered":
+      try {
+        await request("/api/questions/" + courseId, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: el.dataset.id }),
+        });
+        await refreshQuestions();
+      } catch (error) {
+        toast(errorMessage(error));
+      }
+      break;
     case "participantLink": {
       if (!rev && !(await save(() => {}))) break;
       setBusy(true);
@@ -729,7 +776,7 @@ async function handleAction(el: HTMLElement) {
         const url = new URL(path, location.origin).href;
         dialog(
           "Participant course link",
-          `<p>Learners with access to this private Site can use this link throughout the course. Each learner signs in with their registered email.</p><label>Course link<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          `<p>Learners can use this course link throughout the course. Each learner signs in with their registered email.</p><label>Course link<input id="participantURL" value="${esc(url)}" readonly></label>`,
           "Copy link",
           async () => {
             try {
@@ -1020,6 +1067,40 @@ $("#main").addEventListener("submit", async (e) => {
   if (!(form instanceof HTMLFormElement)) return;
   const f = new FormData(form);
   if (learnerToken) {
+    if (form.id === "liveQuestion") {
+      const question = String(f.get("question") || "").trim();
+      const status = form.querySelector("p")!;
+      if (!question) {
+        status.textContent = "Enter a question first.";
+        return;
+      }
+      const submit = form.querySelector("button")!;
+      if (submit.disabled) return;
+      submit.disabled = true;
+      if (form.dataset.previous !== question)
+        form.dataset.id = crypto.randomUUID();
+      form.dataset.previous = question;
+      try {
+        await request("/api/join/" + encodeURIComponent(learnerToken), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ask",
+            id: form.dataset.id,
+            question,
+          }),
+        });
+        if (form.querySelector("textarea")!.value.trim() === question)
+          form.reset();
+        delete form.dataset.previous;
+        status.textContent = "Your question was sent to the presenter.";
+      } catch (error) {
+        status.textContent = errorMessage(error);
+      } finally {
+        submit.disabled = false;
+      }
+      return;
+    }
     if (form.id !== "registration" && form.id !== "evaluationForm") return;
     await loadLearner({
       ...formValues(f),
@@ -1041,6 +1122,11 @@ $("#main").addEventListener("submit", async (e) => {
   if (form.id === "setup") {
     const title = String(f.get("course")).trim(),
       zoom = String(f.get("zoom")).trim();
+    const streamPlayer = String(f.get("streamPlayer") || "").trim();
+    if (streamPlayer && !validPlayer(streamPlayer))
+      return toast(
+        "Enter the Cloudflare Stream iframe URL for your live input.",
+      );
     if (!title) return toast("Enter a course title.");
     if (zoom) {
       try {
@@ -1065,6 +1151,7 @@ $("#main").addEventListener("submit", async (e) => {
           duration: Number(f.get("duration")),
           instructions: String(f.get("instructions")),
           zoom,
+          streamPlayer,
         }),
       "Course details saved.",
     );
@@ -1150,7 +1237,7 @@ async function loadLearner(submission?: Record<string, string>) {
     page = steps[course.stage].participant;
     $("#courseStatus").textContent = "Participant";
     $("#main").innerHTML =
-      `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
+      `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
     $("#refreshCourse").onclick = () => loadLearner();
   } catch (e) {
     const box = document.querySelector<HTMLElement>("#learnerError");

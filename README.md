@@ -17,4 +17,15 @@ Set `PARTICIPANT_ENCRYPTION_KEY` and `ACCOUNT_LOOKUP_KEY` as Worker secrets, eac
 
 Existing participant data is encrypted on first access. Page startup also upgrades up to ten legacy courses through the account status request. To upgrade all existing courses, temporarily configure `DATA_MIGRATION_TOKEN` and repeatedly POST to `/api/security/migrate` with `Authorization: Bearer <token>` until `processed` is zero, then remove that secret. This upgrades current database records. Historical database backups retain their original contents and follow the hosting provider's retention settings.
 
-Registration with an email that matches the verified ChatGPT identity links the existing provider workspace. Other accounts can enrol directly. Email verification and password reset emails require an email delivery service. Until that is configured, unverified accounts cannot claim imported registrations by email. The current Sites deployment also has its platform-level private access gate.
+New accounts use email and password. Email verification and password reset require an email delivery service. Until verification is configured, participants must enrol using their signed-in account to access the live room.
+
+## Broadcast a course with Cloudflare Stream
+
+1. In your Cloudflare account, enable Stream and create a **live input** for the course. Copy its RTMPS URL and stream key into your encoder (for example, OBS Studio → Settings → Stream → Custom). Keep the ingest key in the encoder.
+2. In course setup, paste the live input's **player URL** in the form `https://customer-<code>.cloudflarestream.com/<live-input-uid>/iframe`. Save and preview the session. If desired, keep Zoom as a second joining option.
+3. Start streaming in the encoder, then advance the course to **Live session**. An enrolled participant can open or refresh their course link, watch the embedded player and submit a question. The provider's overview refreshes the queue every five seconds. Select **Mark answered live** after responding on air.
+4. Stop the encoder when the broadcast finishes and advance the course to evaluation. The app closes question submission and removes the player from new course views.
+
+The app restricts access to the live room by enrolment. The embedded video uses Cloudflare Stream's shareable playback URL. Configure allowed origins for your course domain in Stream. This integration requires playback with signed URLs disabled. It does not measure viewing time for attendance credit.
+
+Apply `drizzle/0003_live_questions.sql` after the existing D1 migrations before running the updated Worker. Question rows store plain text with course ownership, submission time and answered status. They do not store a participant identity. The GPT-hosted workspace is retired. GitHub is the source for development.

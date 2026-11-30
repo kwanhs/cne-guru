@@ -134,7 +134,7 @@ test("registration, password hashing, login, session expiry, logout, CSRF and th
   );
   const registration = await call("register", signup, "", base, true);
   assert.equal(registration.status, 200);
-  assert.equal((await registration.json()).id, "existing-owner");
+  assert.match((await registration.json()).id, /^account_/);
   const cookie = registration.headers.get("Set-Cookie")!;
   assert.match(cookie, /Secure; HttpOnly; SameSite=Lax/);
   assert.equal(

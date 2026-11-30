@@ -75,11 +75,6 @@ http
           headers.get("sec-fetch-site") === "same-origin")
       )
         headers.set("origin", base);
-      headers.set("oai-authenticated-user-id", "local-provider");
-      headers.set(
-        "oai-authenticated-user-email",
-        "local-provider@example.test",
-      );
       const response = await worker.fetch(
         new Request(base + req.url, {
           method: req.method,

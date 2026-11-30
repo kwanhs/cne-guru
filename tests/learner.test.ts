@@ -1,5 +1,5 @@
-import { ParticipantCipher } from '../worker/crypto.ts';
-import { CourseStore } from '../worker/store.ts';
+import { ParticipantCipher } from "../worker/crypto.ts";
+import { CourseStore } from "../worker/store.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,14 +9,21 @@ import { courseApi } from "../worker/api.ts";
 
 test("provider issues stable course link; learners see and change only their own stage-appropriate record", async () => {
   const local = new DatabaseSync(":memory:");
-  for (const name of ["0000_courses", "0001_participant_links"])
+  for (const name of [
+    "0000_courses",
+    "0001_participant_links",
+    "0003_live_questions",
+  ])
     local.exec(
       readFileSync(
         new URL("../drizzle/" + name + ".sql", import.meta.url),
         "utf8",
       ),
     );
-  const db = new CourseStore(binding(local),new ParticipantCipher(btoa("x".repeat(32)))),
+  const db = new CourseStore(
+      binding(local),
+      new ParticipantCipher(btoa("x".repeat(32))),
+    ),
     base = "https://pilot.test";
   const call = (
     path: string,
@@ -50,6 +57,8 @@ test("provider issues stable course link; learners see and change only their own
     duration: 120,
     instructions: "Pay provider",
     zoom: "https://zoom.us/j/123",
+    streamPlayer:
+      "https://customer-abc.cloudflarestream.com/" + "f".repeat(32) + "/iframe",
     people: [],
   };
   assert.equal((await provider(lp, "POST", {})).status, 404);
@@ -117,6 +126,9 @@ test("provider issues stable course link; learners see and change only their own
     const res = await provider(cp, "PUT", current);
     assert.equal(res.status, 200);
   };
+  const id = crypto.randomUUID();
+  const question = { id, question: "How is the assessment scored?" };
+  assert.equal((await alice("ask", question)).status, 409);
   await advance(1);
   assert.equal((await (await alice()).json()).zoom, course.zoom);
   assert.equal(
@@ -132,6 +144,47 @@ test("provider issues stable course link; learners see and change only their own
     ).status,
     409,
   );
+  assert.equal(
+    (await (await alice()).json()).streamPlayer,
+    course.streamPlayer,
+  );
+  assert.equal(
+    (await (await call(api, "u2", "other@example.test")).json()).streamPlayer,
+    undefined,
+  );
+  assert.equal(
+    (
+      await call(api, "u2", "other@example.test", "POST", {
+        action: "ask",
+        ...question,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await alice("ask", question, "https://elsewhere.test")).status,
+    403,
+  );
+  assert.equal(
+    (await alice("ask", { ...question, question: "  " })).status,
+    422,
+  );
+  assert.equal((await alice("ask", question)).status, 200);
+  assert.equal((await alice("ask", question)).status, 200);
+  const queue = "/api/questions/sample";
+  assert.deepEqual(await (await provider(queue)).json(), [
+    { id, question: question.question, answered: false },
+  ]);
+  assert.deepEqual(
+    await (await call(queue, "u1", "alice@example.test")).json(),
+    [],
+  );
+  assert.equal(
+    (await call(queue, "u1", "alice@example.test", "POST", { id })).status,
+    404,
+  );
+  assert.equal((await provider(queue, "POST", { id })).status, 200);
+  assert.equal((await (await provider(queue)).json())[0].answered, true);
   const response = {
     q0: "4",
     q1: "5",
@@ -141,6 +194,8 @@ test("provider issues stable course link; learners see and change only their own
   };
   assert.equal((await alice("evaluate", response)).status, 409);
   await advance(2);
+  assert.equal((await alice("ask", question)).status, 409);
+  assert.equal((await (await alice()).json()).streamPlayer, undefined);
   assert.equal(
     (
       await call(api, "u2", "other@example.test", "POST", {
