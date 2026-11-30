@@ -31,6 +31,7 @@ export default {
           );
         }
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
+        if(path==='/api/auth/me' && request.method==='GET')await store.migrateAll();
         if (path.startsWith("/api/auth/")) return await auth.handle(request);
         const identity = await auth.identity(request);
         if (!identity)
