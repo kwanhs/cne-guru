@@ -1,6 +1,19 @@
-export function parseCsv(text) {
+export interface ReportRow {
+  row: number;
+  name: string;
+  email: string;
+  start: string;
+  end: string;
+  interval: [number, number] | null;
+  minutes: number | null;
+  issue: string;
+  target: string;
+  skip: boolean;
+}
+
+export function parseCsv(text: string): string[][] {
   const rows = [];
-  let row = [],
+  let row: string[] = [],
     field = "",
     quoted = false,
     closed = false;
@@ -36,7 +49,7 @@ export function parseCsv(text) {
   return rows;
 }
 
-const norm = (s) => (s || "").trim().toLowerCase();
+const norm = (s: string) => (s || "").trim().toLowerCase();
 const aliases = {
   name: [
     "name",
@@ -58,7 +71,7 @@ const aliases = {
   start: ["join time", "join date/time"],
   end: ["leave time", "leave date/time"],
 };
-function columns(row) {
+function columns(row: string[]) {
   const names = row.map(norm);
   return Object.fromEntries(
     Object.entries(aliases).map(([k, labels]) => [
@@ -69,7 +82,7 @@ function columns(row) {
 }
 
 // Resolve Zoom's US-style timestamp and ISO exports without using the browser's local timezone.
-function time(value) {
+function time(value: string) {
   const v = value.trim();
   if (
     /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?$/i.test(
@@ -83,8 +96,8 @@ function time(value) {
     /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i,
   );
   if (!m) return NaN;
-  let [, month, day, year, hour, minute, second = "0", ampm] = m;
-  hour = Number(hour);
+  const [, month, day, year, hourText, minute, second = "0", ampm] = m;
+  let hour = Number(hourText);
   if (
     hour > 23 ||
     +minute > 59 ||
@@ -100,7 +113,10 @@ function time(value) {
     ? date.getTime()
     : NaN;
 }
-export function readReport(text, people) {
+export function readReport(
+  text: string,
+  people: { email: string }[],
+): ReportRow[] {
   const rows = parseCsv(text);
   const header = rows.findIndex((row) => {
     const h = columns(row);
@@ -119,7 +135,7 @@ export function readReport(text, people) {
     throw Error("Use a report with 1 to 30,000 attendance rows.");
   const byEmail = new Map(people.map((p) => [norm(p.email), p.email]));
   return records.map((row, i) => {
-    const get = (k) => (row[h[k]] || "").trim();
+    const get = (k: keyof typeof aliases) => (row[h[k]] || "").trim();
     const name = get("name"),
       email = get("email"),
       start = get("start"),
@@ -127,7 +143,7 @@ export function readReport(text, people) {
       duration = get("duration");
     const from = time(start),
       to = time(end);
-    const interval =
+    const interval: ReportRow["interval"] =
       Number.isFinite(from) &&
       Number.isFinite(to) &&
       to >= from &&
@@ -158,8 +174,11 @@ export function readReport(text, people) {
     };
   });
 }
-export function reconcile(records, overrides = new Map()) {
-  const groups = new Map(),
+export function reconcile(
+  records: ReportRow[],
+  overrides = new Map<string, number>(),
+) {
+  const groups = new Map<string, ReportRow[]>(),
     pending = [],
     skipped = [];
   for (const r of records) {
@@ -172,7 +191,7 @@ export function reconcile(records, overrides = new Map()) {
       continue;
     }
     if (!groups.has(r.target)) groups.set(r.target, []);
-    groups.get(r.target).push(r);
+    groups.get(r.target)!.push(r);
   }
   const matched = [...groups].map(([email, rows]) => {
     let issue = "",
@@ -181,7 +200,12 @@ export function reconcile(records, overrides = new Map()) {
     if (override !== undefined) minutes = override;
     else if (rows.some((r) => r.issue))
       issue = "Check the source rows and enter reviewed minutes";
-    else if (rows.every((r) => r.interval)) {
+    else if (
+      rows.every(
+        (r): r is ReportRow & { interval: [number, number] } =>
+          r.interval !== null,
+      )
+    ) {
       const intervals = rows.map((r) => r.interval).sort((a, b) => a[0] - b[0]);
       let total = 0,
         [start, end] = intervals[0];
@@ -193,7 +217,8 @@ export function reconcile(records, overrides = new Map()) {
         end = Math.max(end, to);
       }
       minutes = Math.round((total + end - start) / 60000);
-    } else if (rows.length === 1) minutes = Math.round(rows[0].minutes);
+    } else if (rows.length === 1 && rows[0].minutes !== null)
+      minutes = Math.round(rows[0].minutes);
     else issue = "Multiple entries without complete timestamps";
     if (minutes !== null && minutes > 10080) {
       minutes = null;

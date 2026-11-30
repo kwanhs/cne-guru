@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { binding } from "../scripts/sqlite.mjs";
-import { courseApi } from "../worker/api.mjs";
-import { parseCsv, readReport, reconcile } from "../app/report.mjs";
+import { binding } from "../scripts/sqlite.ts";
+import { courseApi } from "../worker/api.ts";
+import { parseCsv, readReport, reconcile } from "../app/report.ts";
 const roster = [{ email: "alex@example.test" }, { email: "sam@example.test" }];
 const header =
   "Name (original name),User Email,Join Time,Leave Time,Duration (Minutes)\r\n";
@@ -90,7 +90,7 @@ test("storage persists the full course, isolates owners and rejects stale and cr
     ],
   };
   const path = "https://site.test/api/courses/sample";
-  const req = (who, data, origin = "https://site.test") =>
+  const req = (who: string, data?: unknown, origin = "https://site.test") =>
     new Request(path, {
       method: data ? "PUT" : "GET",
       headers: {

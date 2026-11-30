@@ -1,30 +1,41 @@
+import type { Course, LearnerView, Participant } from "../shared/course.ts";
+import type { CourseDatabase } from "./database.ts";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 const courseKey =
   /^(?:sample|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/;
-const json = (value, status = 200) =>
+const json = (value: unknown, status = 200) =>
   Response.json(value, {
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
-const string = (v, max) => typeof v === "string" && v.length <= max;
+const string = (v: unknown, max: number): v is string =>
+  typeof v === "string" && v.length <= max;
 const emailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function validCourse(c) {
+function validCourse(c: unknown): c is Course {
   if (
-    !c ||
+    !record(c) ||
     !string(c.course, 160) ||
     !c.course.trim() ||
+    typeof c.stage !== "number" ||
     !Number.isInteger(c.stage) ||
     c.stage < 0 ||
     c.stage > 3
   )
     return false;
   if (
+    typeof c.date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(c.date) ||
     !Number.isFinite(Date.parse(c.date + "+08:00"))
   )
     return false;
   if (
     !string(c.instructions, 4000) ||
+    typeof c.duration !== "number" ||
     !Number.isInteger(c.duration) ||
     c.duration < 1 ||
     c.duration > 1440
@@ -40,9 +51,9 @@ function validCourse(c) {
     return false;
   if (!Array.isArray(c.people) || c.people.length > 2000) return false;
   const emails = new Set();
-  return c.people.every((p) => {
+  return c.people.every((p: unknown) => {
     if (
-      !p ||
+      !record(p) ||
       !string(p.name, 160) ||
       !p.name.trim() ||
       !string(p.email, 254) ||
@@ -57,12 +68,18 @@ function validCourse(c) {
       typeof p.evaluated === "boolean" &&
       typeof p.issued === "boolean" &&
       (p.minutes === null ||
-        (Number.isInteger(p.minutes) && p.minutes >= 0 && p.minutes <= 10080))
+        (typeof p.minutes === "number" &&
+          Number.isInteger(p.minutes) &&
+          p.minutes >= 0 &&
+          p.minutes <= 10080))
     );
   });
 }
 
-export async function courseApi(request, db) {
+export async function courseApi(
+  request: Request,
+  db: CourseDatabase,
+): Promise<Response> {
   const url = new URL(request.url);
   const owner = request.headers.get("oai-authenticated-user-id");
   if (!owner)
@@ -88,7 +105,7 @@ export async function courseApi(request, db) {
         "SELECT course_id AS id, title FROM courses WHERE owner_id = ? ORDER BY title, course_id",
       )
       .bind(owner)
-      .all();
+      .all<{ id: string; title: string }>();
     return json(results);
   }
   if (!url.pathname.startsWith("/api/courses/") || !courseKey.test(id))
@@ -99,7 +116,7 @@ export async function courseApi(request, db) {
         "SELECT revision, payload FROM courses WHERE owner_id = ? AND course_id = ?",
       )
       .bind(owner, id)
-      .first();
+      .first<{ revision: number; payload: string }>();
     return row
       ? json({ revision: row.revision, course: JSON.parse(row.payload) })
       : json({ error: "Course not found." }, 404);
@@ -117,14 +134,15 @@ export async function courseApi(request, db) {
       { error: "Course exceeds the storage limit. Shorten the latest import." },
       413,
     );
-  let edit;
+  let edit: unknown;
   try {
     edit = JSON.parse(raw);
   } catch {
     return json({ error: "Invalid course data." }, 400);
   }
   if (
-    !edit ||
+    !record(edit) ||
+    typeof edit.revision !== "number" ||
     !Number.isSafeInteger(edit.revision) ||
     edit.revision < 0 ||
     !validCourse(edit.course)
@@ -158,13 +176,18 @@ export async function courseApi(request, db) {
       );
 }
 
-function originWrite(request) {
+function originWrite(request: Request) {
   return (
     request.headers.get("Origin") === new URL(request.url).origin &&
     request.headers.get("Content-Type")?.startsWith("application/json")
   );
 }
-async function participantLink(request, db, owner, id) {
+async function participantLink(
+  request: Request,
+  db: CourseDatabase,
+  owner: string,
+  id: string,
+) {
   if (request.method !== "POST" || !originWrite(request))
     return json({ error: "Open the link from the provider workspace." }, 403);
   if (!courseKey.test(id)) return json({ error: "Course not found." }, 404);
@@ -181,19 +204,23 @@ async function participantLink(request, db, owner, id) {
       "SELECT token FROM participant_links WHERE owner_id=? AND course_id=?",
     )
     .bind(owner, id)
-    .first();
+    .first<{ token: string }>();
   return link
     ? json({ path: "/join/" + link.token })
     : json({ error: "Save the course before creating its link." }, 404);
 }
-function learnerRecord(people, subject, email) {
+function learnerRecord(people: Participant[], subject: string, email: string) {
   return people.findIndex(
     (p) =>
       p.learnerId === subject ||
       (!p.learnerId && p.email.toLowerCase() === email),
   );
 }
-function learnerView(c, p, email) {
+function learnerView(
+  c: Course,
+  p: Participant | undefined,
+  email: string,
+): LearnerView {
   return {
     course: c.course,
     date: c.date,
@@ -213,7 +240,12 @@ function learnerView(c, p, email) {
       : null,
   };
 }
-async function learnerApi(request, db, subject, token) {
+async function learnerApi(
+  request: Request,
+  db: CourseDatabase,
+  subject: string,
+  token: string,
+) {
   if (
     !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(
       token,
@@ -234,10 +266,10 @@ async function learnerApi(request, db, subject, token) {
         `SELECT c.owner_id,c.course_id,c.payload FROM courses c JOIN participant_links l ON c.owner_id=l.owner_id AND c.course_id=l.course_id WHERE l.token=?`,
       )
       .bind(token)
-      .first();
+      .first<{ owner_id: string; course_id: string; payload: string }>();
   const row = await load();
   if (!row) return json({ error: "This course link is unavailable." }, 404);
-  const course = JSON.parse(row.payload),
+  const course: Course = JSON.parse(row.payload),
     index = learnerRecord(course.people, subject, email),
     person = course.people[index];
   if (request.method === "GET") return json(learnerView(course, person, email));
@@ -249,7 +281,7 @@ async function learnerApi(request, db, subject, token) {
   const raw = await request.text();
   if (new TextEncoder().encode(raw).length > 8000)
     return json({ error: "Submission is too long." }, 413);
-  let body;
+  let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {}
@@ -261,13 +293,14 @@ async function learnerApi(request, db, subject, token) {
       },
       409,
     );
-  if (body?.action === "register") {
+  if (record(body) && body.action === "register") {
     if (person) return json(learnerView(course, person, email));
     if (course.stage !== 0) return conflict();
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (
       !name ||
       name.length > 160 ||
+      typeof body.category !== "string" ||
       !["Registered nurse", "Enrolled nurse", "Other"].includes(body.category)
     )
       return json(
@@ -301,7 +334,7 @@ async function learnerApi(request, db, subject, token) {
         subject,
       )
       .run();
-  } else if (body?.action === "evaluate") {
+  } else if (record(body) && body.action === "evaluate") {
     if (!person)
       return json(
         { error: "Your signed-in account is not on this roster." },
@@ -309,19 +342,23 @@ async function learnerApi(request, db, subject, token) {
       );
     if (course.stage !== 2) return conflict();
     if (person.evaluated) return json(learnerView(course, person, email));
-    const answer = {};
+    const answer: Record<string, string> = {};
     for (let i = 0; i < 4; i++) {
       const rating = body["q" + i];
-      if (!["1", "2", "3", "4", "5"].includes(rating))
+      if (
+        typeof rating !== "string" ||
+        !["1", "2", "3", "4", "5"].includes(rating)
+      )
         return json({ error: "Answer all four evaluation questions." }, 422);
       answer["q" + i] = rating;
     }
-    if (!string(body.feedback ?? "", 1000))
+    const feedback = body.feedback ?? "";
+    if (!string(feedback, 1000))
       return json(
         { error: "Shorten your written feedback to 1,000 characters." },
         422,
       );
-    answer.feedback = body.feedback ?? "";
+    answer.feedback = feedback;
     const path = `$.people[${index}]`,
       serialized = JSON.stringify(answer);
     await db
@@ -350,7 +387,8 @@ async function learnerApi(request, db, subject, token) {
       .run();
   } else return json({ error: "Unknown participant action." }, 400);
   const latest = await load();
-  const current = JSON.parse(latest.payload),
+  if (!latest) return conflict();
+  const current: Course = JSON.parse(latest.payload),
     self = current.people[learnerRecord(current.people, subject, email)];
   if (!self || (body.action === "evaluate" && !self.evaluated))
     return conflict();

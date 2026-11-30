@@ -1,21 +1,50 @@
-import { parseCsv, readReport, reconcile } from "./report.mjs";
+import type {
+  Course,
+  LearnerView,
+  Participant,
+  ParticipantStatus,
+  SavedCourse,
+} from "../shared/course.ts";
+import { parseCsv, readReport, reconcile, type ReportRow } from "./report.ts";
 const learnerToken = location.pathname.startsWith("/join/")
   ? location.pathname.slice("/join/".length)
   : "";
-const $ = (selector) => document.querySelector(selector);
-const esc = (value) =>
+function $<T extends HTMLElement = HTMLElement>(selector: string): T {
+  const el = document.querySelector<T>(selector);
+  if (!el) throw new Error(`Missing course workspace element ${selector}`);
+  return el;
+}
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+const formValues = (form: FormData): Record<string, string> =>
+  Object.fromEntries(Array.from(form, ([key, value]) => [key, String(value)]));
+interface ReportPreview {
+  file: string;
+  rows: ReportRow[];
+  overrides: Map<string, number>;
+}
+type DialogAction = (fields: FormData) => boolean | Promise<boolean>;
+
+const esc = (value: unknown) =>
   String(value ?? "").replace(
     /[&<>"']/g,
     (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
+      (
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        }) as Record<string, string>
+      )[c],
   );
-const normalize = (value) =>
+const normalize = (value: unknown) =>
   String(value || "")
     .trim()
     .toLowerCase();
-const emailOK = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 254;
+const emailOK = (v: string) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 254;
 const steps = [
   {
     title: "Enrolment",
@@ -41,7 +70,7 @@ const steps = [
     participant: "certificate",
   },
 ];
-const names = {
+const names: Record<string, string> = {
   overview: "Overview",
   setup: "Course setup",
   participants: "Participants",
@@ -55,7 +84,7 @@ const questions = [
   "The presentation was clear.",
   "Overall, I was satisfied with the course.",
 ];
-const newPerson = (name, email, paid = false) => ({
+const newPerson = (name: string, email: string, paid = false): Participant => ({
   name,
   email,
   paid,
@@ -64,7 +93,7 @@ const newPerson = (name, email, paid = false) => ({
   issued: false,
 });
 const sampleTitle = "Clinical Update: Wound Care";
-function initialCourse(title = sampleTitle, sample = false) {
+function initialCourse(title = sampleTitle, sample = false): Course {
   const date = sample
     ? "2027-01-23T19:00"
     : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
@@ -86,18 +115,18 @@ function initialCourse(title = sampleTitle, sample = false) {
     report: null,
   };
 }
-let course,
-  courseId,
+let course: Course,
+  courseId: string,
   rev = 0,
-  catalog = [],
+  catalog: { id: string; title: string }[] = [],
   page = "overview",
   view = "provider",
   viewer = "",
   working = false,
-  report = null,
+  report: ReportPreview | null = null,
   reportError = "",
   courseEpoch = 0,
-  modalAction;
+  modalAction: DialogAction;
 let rosterFilter = "",
   rosterPage = 0,
   reportPage = 0,
@@ -105,19 +134,23 @@ let rosterFilter = "",
   reviewPage = 0;
 const size = 30,
   fileDemo = location.protocol === "file:";
-const button = (text, act, cls = "", extra = "") =>
+const button = (text: string, act: string, cls = "", extra = "") =>
   `<button type="button" data-act="${act}" class="${cls}" ${extra}>${esc(text)}</button>`;
-const pageButton = (p) =>
+const pageButton = (p: string) =>
   button(names[p], "go", page === p ? "active" : "", `data-page="${p}"`);
-const table = (heads, rows, empty = "No participants yet.") =>
+const table = (
+  heads: string[],
+  rows: string[],
+  empty = "No participants yet.",
+) =>
   rows.length
     ? `<div class="tablewrap"><table><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
     : `<p class="empty">${esc(empty)}</p>`;
-const personCell = (p) =>
+const personCell = (p: ParticipantStatus) =>
   `<span class="rowname">${esc(p.name)}</span><span class="sub">${esc(p.email)}</span>`;
-const summary = (items) =>
+const summary = (items: [string | number, string][]) =>
   `<div class="summarygrid">${items.map(([n, s]) => `<div><b>${n}</b><span>${s}</span></div>`).join("")}</div>`;
-function pager(count, at, key) {
+function pager(count: number, at: number, key: string) {
   return count <= size
     ? ""
     : `<div class="pagebar">${button("Previous", "paginate", "", `data-key="${key}" data-to="${at - 1}" ${at === 0 ? "disabled" : ""}`)}<span>${at * size + 1}–${Math.min(count, (at + 1) * size)} of ${count}</span>${button("Next", "paginate", "", `data-key="${key}" data-to="${at + 1}" ${(at + 1) * size >= count ? "disabled" : ""}`)}</div>`;
@@ -134,19 +167,28 @@ function dateLabel() {
     }).format(new Date(course.date + "+08:00")) + " HKT"
   );
 }
-function toast(message) {
+let toastTimer: number | undefined;
+function toast(message: string) {
   $("#toast").textContent = message;
   $("#toast").style.display = "block";
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => ($("#toast").style.display = "none"), 4500);
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(
+    () => ($("#toast").style.display = "none"),
+    4500,
+  );
 }
-function setBusy(on) {
+function setBusy(on: boolean) {
   working = on;
-  for (const el of [$("#main"), $("aside"), $(".headerinfo"), $("#dialogform")])
+  for (const el of [
+    $("#main"),
+    $("aside"),
+    $(".headerinfo"),
+    $<HTMLFormElement>("#dialogform"),
+  ])
     el.inert = on;
   $("#main").setAttribute("aria-busy", String(on));
 }
-async function request(path, options = {}) {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...options, cache: "no-store" });
   let value;
   try {
@@ -157,23 +199,28 @@ async function request(path, options = {}) {
     );
   }
   if (!res.ok) {
-    const e = Error(value.error || "The course could not be saved.");
-    e.status = res.status;
-    throw e;
+    throw Object.assign(
+      new Error(value?.error || "The course could not be saved."),
+      { status: res.status },
+    );
   }
   return value;
 }
-async function getCourse(id) {
+async function getCourse(id: string): Promise<SavedCourse | null> {
   if (fileDemo)
     return JSON.parse(localStorage.getItem("hknursebase.v4." + id) || "null");
   try {
-    return await request("/api/courses/" + id);
+    return await request<SavedCourse>("/api/courses/" + id);
   } catch (e) {
-    if (e.status === 404) return null;
+    if (e instanceof Error && "status" in e && e.status === 404) return null;
     throw e;
   }
 }
-async function putCourse(id, revision, data) {
+async function putCourse(
+  id: string,
+  revision: number,
+  data: Course,
+): Promise<{ revision: number }> {
   if (!fileDemo)
     return request("/api/courses/" + id, {
       method: "PUT",
@@ -190,21 +237,21 @@ async function putCourse(id, revision, data) {
 function listOptions() {
   if (!catalog.some((k) => k.id === "sample"))
     catalog.unshift({ id: "sample", title: sampleTitle });
-  $("#courses").innerHTML = catalog
+  $<HTMLSelectElement>("#courses").innerHTML = catalog
     .map(
       (x) =>
         `<option value="${esc(x.id)}" ${x.id === courseId ? "selected" : ""}>${esc(x.title)}${x.id === "sample" ? " (sample)" : ""}</option>`,
     )
     .join("");
-  $("#courses").disabled = false;
-  $("#newCourse").disabled = false;
+  $<HTMLSelectElement>("#courses").disabled = false;
+  $<HTMLButtonElement>("#newCourse").disabled = false;
 }
-function fail(message) {
+function fail(message: string) {
   $("#main").innerHTML =
     `<section class="fail"><h1>Course workspace unavailable</h1><p>${esc(message)}</p>${button("Reload workspace", "reload")}</section>`;
   $("#main").setAttribute("aria-busy", "false");
 }
-async function loadCourse(id, hash = "overview") {
+async function loadCourse(id: string, hash = "overview") {
   const epoch = ++courseEpoch;
   setBusy(true);
   try {
@@ -224,12 +271,16 @@ async function loadCourse(id, hash = "overview") {
     go(hash, false);
     $("#mode").hidden = false;
   } catch (e) {
-    fail(e.message);
+    fail(errorMessage(e));
   } finally {
     if (epoch === courseEpoch) setBusy(false);
   }
 }
-async function save(change, message, after) {
+async function save(
+  change: (course: Course) => void,
+  message?: string,
+  after?: () => void,
+) {
   if (working) return false;
   setBusy(true);
   $("#courseStatus").textContent = "Saving…";
@@ -258,12 +309,12 @@ async function save(change, message, after) {
     } catch {}
     if (!ok) {
       $("#courseStatus").textContent = "Changes unsaved";
-      const alert = $("#saveError");
+      const alert = document.querySelector<HTMLElement>("#saveError");
       if (alert) {
         alert.hidden = false;
-        alert.innerHTML = `${esc(e.message)} ${button("Reload saved course", "reload", "linklike")}`;
+        alert.innerHTML = `${esc(errorMessage(e))} ${button("Reload saved course", "reload", "linklike")}`;
       }
-      toast(e.message);
+      toast(errorMessage(e));
     }
   } finally {
     setBusy(false);
@@ -278,7 +329,7 @@ async function save(change, message, after) {
   }
   return ok;
 }
-function go(target, setUrl = true) {
+function go(target: string, setUrl = true) {
   const stage = steps[course.stage];
   view = steps.some((s) => s.participant === target)
     ? "participant"
@@ -331,7 +382,7 @@ function render() {
       : courseId === "sample"
         ? "Sample course"
         : "";
-  const titles = {
+  const titles: Record<string, string> = {
     register: "Course registration",
     live: "Join the live session",
     evaluation: "Course evaluation",
@@ -342,7 +393,7 @@ function render() {
     participant && page !== "register" && course.people.length
       ? `<div class="tokenrow"><label>Preview as <select id="viewer">${course.people.map((p) => `<option ${p.email === viewer ? "selected" : ""} value="${esc(p.email)}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</select></label></div>`
       : "";
-  const sections = {
+  const sections: Record<string, () => string> = {
     overview,
     setup,
     participants,
@@ -408,7 +459,7 @@ function overview() {
 function setup() {
   return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
 }
-const upload = (label, kind) =>
+const upload = (label: string, kind: string) =>
   `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
 function rosterRows() {
   const filtered = course.people.filter((p) =>
@@ -441,7 +492,7 @@ function attendance() {
       (p) =>
         `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<span class="sub">${esc(p.attendanceSource || "")}</span></td><td>${button("Edit minutes", "minutes", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
     );
-  return `<section class="section"><div class="bar"><h2>Zoom attendance report</h2><div class="actions">${upload("Choose Zoom CSV", "zoom")}${button("Try a sample report", "sampleReport")}</div></div><p class="muted">Match emails against the roster. Review missing emails and overlapping or repeated connections before saving minutes.</p>${reportError ? `<p class="message" role="alert">${esc(reportError)}</p>` : ""}${latest}${report ? reportView() : ""}</section><section class="section"><div class="bar"><h2>Roster attendance</h2>${button("Export attendance", "attendanceExport")}</div>${summary(
+  return `<section class="section"><div class="bar"><h2>Zoom attendance report</h2><div class="actions">${upload("Choose Zoom CSV", "zoom")}${button("Try a sample report", "sampleReport")}</div></div><p class="muted">Match emails against the roster. Review missing emails and overlapping or repeated connections before saving minutes.</p>${reportError ? `<p class="message" role="alert">${esc(reportError)}</p>` : ""}${latest}${report ? reportView(report) : ""}</section><section class="section"><div class="bar"><h2>Roster attendance</h2>${button("Export attendance", "attendanceExport")}</div>${summary(
     [
       [people.length, "Enrolled"],
       [recorded, "Attendance recorded"],
@@ -449,7 +500,7 @@ function attendance() {
     ],
   )}${table(["Participant", "Attendance", "Review"], rows)}${pager(people.length, reviewPage, "review")}</section>`;
 }
-function reportView() {
+function reportView(report: ReportPreview) {
   const { matched, pending, skipped } = reconcile(
       report.rows,
       report.overrides,
@@ -475,7 +526,7 @@ function reportView() {
     .slice(matchPage * size, (matchPage + 1) * size)
     .map(
       (m) =>
-        `<tr><td>${personCell(roster.get(m.email))}</td><td>${m.issue ? `<span class="message">Needs review</span><span class="sub">${esc(m.issue)}</span>` : `${m.minutes} min<span class="sub">${m.manual ? "Provider adjustment" : m.rows.length > 1 ? "Combined connection time" : "From report"}</span>`}${button("Review minutes", "override", "linklike", `data-email="${esc(m.email)}"`)}</td><td><details><summary>${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}</summary><ul class="reviewsource">${m.rows.map((r) => `<li>${esc(r.name || r.email)} · ${esc(rowEvidence(r))} ${button("Unmatch", "unmatch", "linklike", `data-row="${r.row}"`)}</li>`).join("")}</ul></details></td></tr>`,
+        `<tr><td>${personCell(roster.get(m.email)!)}</td><td>${m.issue ? `<span class="message">Needs review</span><span class="sub">${esc(m.issue)}</span>` : `${m.minutes} min<span class="sub">${m.manual ? "Provider adjustment" : m.rows.length > 1 ? "Combined connection time" : "From report"}</span>`}${button("Review minutes", "override", "linklike", `data-email="${esc(m.email)}"`)}</td><td><details><summary>${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}</summary><ul class="reviewsource">${m.rows.map((r) => `<li>${esc(r.name || r.email)} · ${esc(rowEvidence(r))} ${button("Unmatch", "unmatch", "linklike", `data-row="${r.row}"`)}</li>`).join("")}</ul></details></td></tr>`,
     );
   const ready = matched.length && !pending.length && !needs.length;
   return `<div class="card"><div class="bar"><h3>Review import · ${esc(report.file)}</h3>${button("Discard preview", "discard", "linklike")}</div>${summary(
@@ -486,7 +537,7 @@ function reportView() {
     ],
   )}${options}${pending.length ? `<h3>Match or exclude attendees</h3><p class="small muted">Enter a roster email to assign a row. Exclude hosts or attendees who are outside this course.</p>${table(["Zoom attendee", "Reported attendance", "Roster match"], pendingRows)}${pager(pending.length, reportPage, "pending")}` : ""}<h3>Matched participants</h3>${table(["Participant", "Proposed minutes", "Zoom entries"], matchedRows, "No report entries are matched yet.")}${pager(matched.length, matchPage, "matched")}<p class="small">${skipped.length} entries excluded. ${skipped.length ? button("Restore excluded entries", "restore", "linklike") : ""}</p><p class="small muted">Applying the report replaces minutes for the matched participants. Other roster records keep their saved values. Timed reconnects count once during overlapping periods. Repeated duration-only entries need a provider decision.</p>${button("Apply attendance to roster", "apply", "primary", ready ? "" : "disabled")}</div>`;
 }
-function rowEvidence(r) {
+function rowEvidence(r: ReportRow) {
   if (r.start || r.end)
     return `${r.start || "?"} – ${r.end || "?"}${r.minutes === null ? "" : ` (${r.minutes} min reported)`}`;
   return r.minutes === null
@@ -541,16 +592,21 @@ function participantScreen() {
     return `<p>${esc(who.name)} · Awaiting provider approval.</p>`;
   return `<div class="public"><section class="certificate"><div>HKNurseBase CNE · Sample provider</div><h2 class="cert-title">Certificate of Attendance</h2><p>This sample recognises</p><p class="name">${esc(who.name)}</p><p>for attending</p><h3>${esc(course.course)}</h3><p>${esc(dateLabel())} · Online</p><strong>Sample only · Invalid for CNE claims</strong></section><p>${button("Print sample certificate", "print")}</p></div>`;
 }
-function dialog(title, body, action, callback) {
+function dialog(
+  title: string,
+  body: string,
+  action: string,
+  callback: DialogAction,
+) {
   $("#dialogtitle").textContent = title;
   $("#dialogbody").innerHTML = body;
   $("#dialogaction").textContent = action;
   modalAction = callback;
-  delete $("#dialogform").dataset.courseId;
-  $("#dialog").showModal();
+  delete $<HTMLFormElement>("#dialogform").dataset.courseId;
+  $<HTMLDialogElement>("#dialog").showModal();
 }
-function exportCsv(filename, rows) {
-  const cell = (v) => {
+function exportCsv(filename: string, rows: unknown[][]) {
+  const cell = (v: unknown) => {
     let s = String(v ?? "");
     if (/^\s*[=+@-]|^[\r\n\t]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
@@ -566,7 +622,7 @@ function exportCsv(filename, rows) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function openReport(text, file) {
+function openReport(text: string, file: string) {
   try {
     const rows = readReport(text, course.people);
     report = { file, rows, overrides: new Map() };
@@ -574,14 +630,16 @@ function openReport(text, file) {
     reportPage = matchPage = 0;
   } catch (e) {
     report = null;
-    reportError = e.message;
+    reportError = errorMessage(e);
   }
   render();
 }
-function reviewMinutes(email, preview) {
+function reviewMinutes(email: string, preview: boolean) {
   const p = course.people.find((p) => p.email === email);
-  const m = preview
-    ? reconcile(report.rows, report.overrides).matched.find(
+  if (!p) return;
+  const draft = preview ? report : null;
+  const m = draft
+    ? reconcile(draft.rows, draft.overrides).matched.find(
         (m) => m.email === email,
       )
     : null;
@@ -591,20 +649,20 @@ function reviewMinutes(email, preview) {
     preview ? "Use reviewed minutes" : "Save minutes",
     async (f) => {
       const value = Number(f.get("minutes"));
-      if (preview) {
-        report.overrides.set(email, value);
+      if (draft) {
+        draft.overrides.set(email, value);
         render();
         return true;
       }
       return save((c) => {
-        const row = c.people.find((x) => x.email === email);
+        const row = c.people.find((x) => x.email === email)!;
         row.minutes = value;
         row.attendanceSource = "Provider adjustment";
       }, "Attendance saved.");
     },
   );
 }
-async function importRoster(text) {
+async function importRoster(text: string) {
   const rows = parseCsv(text),
     header = (rows.shift() || []).map(normalize),
     ni = header.indexOf("name"),
@@ -612,7 +670,7 @@ async function importRoster(text) {
   if (ni < 0 || ei < 0)
     throw Error("Include name and email columns in the roster CSV.");
   const seen = new Set(course.people.map((p) => normalize(p.email))),
-    people = [];
+    people: Participant[] = [];
   let invalid = 0,
     duplicates = 0;
   for (const r of rows) {
@@ -641,9 +699,9 @@ async function importRoster(text) {
         : true,
   );
 }
-async function handleAction(el) {
+async function handleAction(el: HTMLElement) {
   const act = el.dataset.act,
-    email = el.dataset.email,
+    email = el.dataset.email ?? "",
     p = course?.people.find((p) => p.email === email);
   if (act === "reload") {
     location.reload();
@@ -656,11 +714,14 @@ async function handleAction(el) {
       if (!rev && !(await save(() => {}))) break;
       setBusy(true);
       try {
-        const { path } = await request("/api/links/" + courseId, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
+        const { path } = await request<{ path: string }>(
+          "/api/links/" + courseId,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          },
+        );
         const url = new URL(path, location.origin).href;
         dialog(
           "Participant course link",
@@ -672,14 +733,14 @@ async function handleAction(el) {
               toast("Course link copied.");
               return true;
             } catch {
-              $("#participantURL").select();
+              $<HTMLInputElement>("#participantURL").select();
               toast("Copy the selected course link.");
               return false;
             }
           },
         );
       } catch (e) {
-        toast(e.message);
+        toast(errorMessage(e));
       } finally {
         setBusy(false);
       }
@@ -687,13 +748,14 @@ async function handleAction(el) {
     }
     case "go":
       reviewPage = 0;
-      go(el.dataset.page);
+      go(el.dataset.page ?? "overview");
       break;
     case "preview":
       go(steps[course.stage].participant);
       break;
     case "advance": {
       const stage = steps[course.stage];
+      if (!stage.next) break;
       dialog(
         stage.next,
         `<p>This moves the provider workspace and participant preview to <b>${steps[course.stage + 1].title}</b>. The current stage closes.</p>${report ? "<p>Your pending attendance import has not been applied.</p>" : ""}`,
@@ -721,7 +783,7 @@ async function handleAction(el) {
       break;
     case "paid":
       await save((c) => {
-        const person = c.people.find((p) => p.email === email);
+        const person = c.people.find((p) => p.email === email)!;
         person.paid = !person.paid;
       }, "Payment status saved.");
       break;
@@ -765,7 +827,8 @@ async function handleAction(el) {
       break;
     case "exclude":
     case "unmatch": {
-      const r = report.rows[+el.dataset.row - 1];
+      if (!report) break;
+      const r = report.rows[Number(el.dataset.row) - 1];
       report.overrides.delete(r.target);
       r.target = "";
       r.skip = act === "exclude";
@@ -773,7 +836,7 @@ async function handleAction(el) {
       break;
     }
     case "restore":
-      report.rows.forEach((r) => {
+      report?.rows.forEach((r) => {
         r.skip = false;
       });
       render();
@@ -783,6 +846,8 @@ async function handleAction(el) {
       reviewMinutes(email, act === "override");
       break;
     case "apply": {
+      if (!report) break;
+      const filename = report.file;
       const { matched, pending, skipped } = reconcile(
         report.rows,
         report.overrides,
@@ -807,7 +872,7 @@ async function handleAction(el) {
                 }
               }
               c.report = {
-                file: report.file,
+                file: filename,
                 at: new Date().toISOString(),
                 matched: matched.length,
                 skipped: skipped.length,
@@ -823,13 +888,14 @@ async function handleAction(el) {
       break;
     }
     case "issue":
+      if (!p) break;
       dialog(
         "Review sample certificate",
         `<p>${personCell(p)}</p><p>Attendance · ${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<br>Evaluation · ${p.evaluated ? "Completed" : "Pending"}</p><p>Issuing makes the sample available in participant preview.</p>`,
         "Approve sample copy",
         () =>
           save((c) => {
-            c.people.find((x) => x.email === email).issued = true;
+            c.people.find((x) => x.email === email)!.issued = true;
           }, "Sample certificate issued."),
       );
       break;
@@ -861,7 +927,7 @@ async function handleAction(el) {
     }
   }
 }
-function addPerson(f, participant) {
+function addPerson(f: FormData, participant: boolean) {
   const name = String(f.get("name")).trim(),
     email = normalize(f.get("email"));
   if (!name || !emailOK(email)) {
@@ -879,7 +945,7 @@ function addPerson(f, participant) {
   return save(
     (c) => {
       const p = newPerson(name, email);
-      if (participant) p.category = f.get("category");
+      if (participant) p.category = String(f.get("category"));
       c.people.push(p);
     },
     participant
@@ -895,28 +961,36 @@ function addPerson(f, participant) {
   );
 }
 $("#main").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-act]");
+  const button =
+    e.target instanceof Element
+      ? e.target.closest<HTMLElement>("[data-act]")
+      : null;
   if (button) handleAction(button);
 });
 $("#nav").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-act]");
+  const b =
+    e.target instanceof Element
+      ? e.target.closest<HTMLElement>("[data-act]")
+      : null;
   if (b) handleAction(b);
 });
 $("#main").addEventListener("input", (e) => {
-  if (e.target.id === "search") {
+  if (e.target instanceof HTMLInputElement && e.target.id === "search") {
     rosterFilter = e.target.value;
     rosterPage = 0;
     $("#rosterRows").innerHTML = rosterRows();
   }
 });
 $("#main").addEventListener("change", async (e) => {
-  if (e.target.id === "viewer") {
+  if (e.target instanceof HTMLSelectElement && e.target.id === "viewer") {
     viewer = e.target.value;
     render();
     return;
   }
-  const kind = e.target.dataset.file,
-    file = e.target.files?.[0];
+  if (!(e.target instanceof HTMLInputElement)) return;
+  const input = e.target;
+  const kind = input.dataset.file,
+    file = input.files?.[0];
   if (!kind || !file) return;
   const epoch = courseEpoch;
   try {
@@ -928,27 +1002,28 @@ $("#main").addEventListener("change", async (e) => {
     else await importRoster(data);
   } catch (err) {
     if (kind === "zoom") {
-      reportError = err.message;
+      reportError = errorMessage(err);
       render();
-    } else toast(err.message);
+    } else toast(errorMessage(err));
   } finally {
-    e.target.value = "";
+    input.value = "";
   }
 });
 $("#main").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (working) return;
-  const form = e.target,
-    f = new FormData(form);
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const f = new FormData(form);
   if (learnerToken) {
     if (form.id !== "registration" && form.id !== "evaluationForm") return;
     await loadLearner({
-      ...Object.fromEntries(f),
+      ...formValues(f),
       action: form.id === "registration" ? "register" : "evaluate",
     });
     return;
   }
-  if (form.dataset.assign) {
+  if (form.dataset.assign && report) {
     const r = report.rows[Number(form.dataset.assign) - 1],
       p = course.people.find(
         (x) => normalize(x.email) === normalize(f.get("email")),
@@ -982,9 +1057,9 @@ $("#main").addEventListener("submit", async (e) => {
       (c) =>
         Object.assign(c, {
           course: title,
-          date: f.get("date"),
+          date: String(f.get("date")),
           duration: Number(f.get("duration")),
-          instructions: f.get("instructions"),
+          instructions: String(f.get("instructions")),
           zoom,
         }),
       "Course details saved.",
@@ -992,22 +1067,24 @@ $("#main").addEventListener("submit", async (e) => {
   } else if (form.id === "registration") await addPerson(f, true);
   else if (form.id === "evaluationForm")
     await save((c) => {
-      const p = c.people.find((p) => p.email === viewer);
+      const p = c.people.find((p) => p.email === viewer)!;
       p.evaluated = true;
-      p.response = Object.fromEntries(f);
+      p.response = formValues(f);
     }, "Evaluation saved.");
 });
-$("#dialogform").onsubmit = async (e) => {
+$<HTMLFormElement>("#dialogform").onsubmit = async (e) => {
   e.preventDefault();
   if (working) return;
-  const ok = await modalAction(new FormData(e.target));
-  if (ok && $("#dialog").open) $("#dialog").close();
+  const ok = await modalAction(new FormData($<HTMLFormElement>("#dialogform")));
+  if (ok && $<HTMLDialogElement>("#dialog").open)
+    $<HTMLDialogElement>("#dialog").close();
 };
-$("#cancel").onclick = () => $("#dialog").close();
+$("#cancel").onclick = () => $<HTMLDialogElement>("#dialog").close();
 $("#mode").onclick = () =>
   go(view === "provider" ? steps[course.stage].participant : "overview");
-$("#courses").onchange = (e) => loadCourse(e.target.value);
-$("#newCourse").onclick = () =>
+$<HTMLSelectElement>("#courses").onchange = () =>
+  loadCourse($<HTMLSelectElement>("#courses").value);
+$<HTMLButtonElement>("#newCourse").onclick = () =>
   dialog(
     "Create a course",
     '<label>Course title<input name="title" maxlength="160" required autofocus></label><p class="muted small">The course starts in enrolment with an empty roster.</p>',
@@ -1018,7 +1095,8 @@ $("#newCourse").onclick = () =>
         toast("Enter a course title.");
         return false;
       }
-      const id = ($("#dialogform").dataset.courseId ||= crypto.randomUUID()),
+      const id = ($<HTMLFormElement>("#dialogform").dataset.courseId ||=
+          crypto.randomUUID()),
         data = initialCourse(title);
       setBusy(true);
       try {
@@ -1032,7 +1110,7 @@ $("#newCourse").onclick = () =>
         await loadCourse(id, "setup");
         return true;
       } catch (e) {
-        toast(e.message);
+        toast(errorMessage(e));
         return false;
       } finally {
         setBusy(false);
@@ -1046,10 +1124,10 @@ window.addEventListener("popstate", () => {
   if (id !== courseId) loadCourse(id, location.hash.slice(1));
   else if (course) go(location.hash.slice(1), false);
 });
-async function loadLearner(submission) {
+async function loadLearner(submission?: Record<string, string>) {
   setBusy(true);
   try {
-    const data = await request(
+    const data = await request<LearnerView>(
       "/api/join/" + encodeURIComponent(learnerToken),
       submission
         ? {
@@ -1059,7 +1137,10 @@ async function loadLearner(submission) {
           }
         : {},
     );
-    course = { ...data, people: data.person ? [data.person] : [] };
+    course = {
+      ...data,
+      people: data.person ? [{ ...data.person, minutes: null }] : [],
+    };
     viewer = data.person?.email || data.email;
     view = "participant";
     page = steps[course.stage].participant;
@@ -1068,12 +1149,12 @@ async function loadLearner(submission) {
       `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
     $("#refreshCourse").onclick = () => loadLearner();
   } catch (e) {
-    if (submission && $("#learnerError")) {
-      const box = $("#learnerError");
-      box.textContent = e.message;
+    const box = document.querySelector<HTMLElement>("#learnerError");
+    if (submission && box) {
+      box.textContent = errorMessage(e);
       box.hidden = false;
       box.scrollIntoView({ block: "nearest" });
-    } else fail(e.message);
+    } else fail(errorMessage(e));
   } finally {
     setBusy(false);
   }
@@ -1091,7 +1172,8 @@ async function start() {
         .filter((k) => k.startsWith("hknursebase.v4."))
         .map((k) => ({
           id: k.slice("hknursebase.v4.".length),
-          title: JSON.parse(localStorage.getItem(k)).course.course,
+          title: (JSON.parse(localStorage.getItem(k)!) as SavedCourse).course
+            .course,
         }));
     } else catalog = await request("/api/courses");
     const url = new URL(location.href);
@@ -1100,7 +1182,7 @@ async function start() {
       url.hash.slice(1),
     );
   } catch (e) {
-    fail(e.message);
+    fail(errorMessage(e));
   }
 }
 start();

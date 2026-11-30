@@ -1,10 +1,12 @@
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, mkdirSync } from "node:fs";
-import { build } from "./build.mjs";
-import { binding } from "./sqlite.mjs";
+import { build } from "./build.ts";
+import { binding } from "./sqlite.ts";
 await build();
-const { default: worker } = await import("../dist/server/index.js");
+const { default: worker }: typeof import("../worker/index.ts") = await import(
+  new URL("../dist/server/index.js", import.meta.url).href
+);
 mkdirSync(".sites-runtime", { recursive: true });
 const local = new DatabaseSync(".sites-runtime/courses.sqlite");
 // Version 4 preview databases predate migration tracking.
@@ -34,7 +36,7 @@ for (const { tag } of journal.entries) {
   }
 }
 const db = binding(local);
-const option = (k, v) => {
+const option = (k: string, v: string) => {
   const i = process.argv.indexOf(k);
   return i < 0 ? v : process.argv[i + 1];
 };

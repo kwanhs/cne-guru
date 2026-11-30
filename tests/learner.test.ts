@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { binding } from "../scripts/sqlite.mjs";
-import { courseApi } from "../worker/api.mjs";
+import { binding } from "../scripts/sqlite.ts";
+import { courseApi } from "../worker/api.ts";
 
 test("provider issues stable course link; learners see and change only their own stage-appropriate record", async () => {
   const local = new DatabaseSync(":memory:");
@@ -16,7 +16,14 @@ test("provider issues stable course link; learners see and change only their own
     );
   const db = binding(local),
     base = "https://pilot.test";
-  const call = (path, user, email, method = "GET", body, origin = base) =>
+  const call = (
+    path: string,
+    user: string,
+    email: string,
+    method = "GET",
+    body?: unknown,
+    origin = base,
+  ) =>
     courseApi(
       new Request(base + path, {
         method,
@@ -30,7 +37,7 @@ test("provider issues stable course link; learners see and change only their own
       }),
       db,
     );
-  const provider = (path, method, body) =>
+  const provider = (path: string, method?: string, body?: unknown) =>
     call(path, "owner", "owner@example.test", method, body);
   const cp = "/api/courses/sample",
     lp = "/api/links/sample";
@@ -57,7 +64,11 @@ test("provider issues stable course link; learners see and change only their own
   );
   assert.equal((await call(api, "", "")).status, 401);
   assert.equal((await call(api, "learner", "")).status, 401);
-  const alice = (action, body = {}, origin) =>
+  const alice = (
+    action?: string,
+    body: Record<string, unknown> = {},
+    origin?: string,
+  ) =>
     call(
       api,
       "u1",
@@ -98,7 +109,7 @@ test("provider issues stable course link; learners see and change only their own
     JSON.stringify(other),
     /Alice Nurse|alice@example|123|owner_id|people/,
   );
-  const advance = async (stage) => {
+  const advance = async (stage: number) => {
     const current = await get();
     current.course.stage = stage;
     const res = await provider(cp, "PUT", current);
