@@ -1,0 +1,174 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { binding } from "../scripts/sqlite.mjs";
+import { courseApi } from "../worker/api.mjs";
+
+test("provider issues stable course link; learners see and change only their own stage-appropriate record", async () => {
+  const local = new DatabaseSync(":memory:");
+  for (const name of ["0000_courses", "0001_participant_links"])
+    local.exec(
+      readFileSync(
+        new URL("../drizzle/" + name + ".sql", import.meta.url),
+        "utf8",
+      ),
+    );
+  const db = binding(local),
+    base = "https://pilot.test";
+  const call = (path, user, email, method = "GET", body, origin = base) =>
+    courseApi(
+      new Request(base + path, {
+        method,
+        headers: {
+          "oai-authenticated-user-id": user,
+          "oai-authenticated-user-email": email,
+          Origin: origin,
+          "Content-Type": "application/json",
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      db,
+    );
+  const provider = (path, method, body) =>
+    call(path, "owner", "owner@example.test", method, body);
+  const cp = "/api/courses/sample",
+    lp = "/api/links/sample";
+  const course = {
+    course: "Trial",
+    stage: 0,
+    date: "2027-01-23T19:00",
+    duration: 120,
+    instructions: "Pay provider",
+    zoom: "https://zoom.us/j/123",
+    people: [],
+  };
+  assert.equal((await provider(lp, "POST", {})).status, 404);
+  assert.equal(
+    (await provider(cp, "PUT", { revision: 0, course })).status,
+    200,
+  );
+  const url = (await (await provider(lp, "POST", {})).json()).path,
+    api = "/api" + url;
+  assert.equal((await (await provider(lp, "POST", {})).json()).path, url);
+  assert.equal(
+    (await call(lp, "outsider", "alice@example.test", "POST", {})).status,
+    404,
+  );
+  assert.equal((await call(api, "", "")).status, 401);
+  assert.equal((await call(api, "learner", "")).status, 401);
+  const alice = (action, body = {}, origin) =>
+    call(
+      api,
+      "u1",
+      "alice@example.test",
+      action ? "POST" : "GET",
+      action ? { action, ...body } : undefined,
+      origin,
+    );
+  const intake = {
+    name: "Alice Nurse",
+    category: "Registered nurse",
+    email: "victim@example.test",
+    paid: true,
+    issued: true,
+  };
+  assert.equal(
+    (await alice("register", intake, "https://different.test")).status,
+    403,
+  );
+  const both = await Promise.all([
+    alice("register", intake),
+    alice("register", intake),
+  ]);
+  for (const res of both) {
+    const v = await res.json();
+    assert.equal(v.person.email, "alice@example.test");
+    assert.equal(v.person.paid, false);
+    assert.equal(v.person.issued, false);
+    assert.equal(v.zoom, "");
+  }
+  const get = async () => await (await provider(cp)).json();
+  let state = await get();
+  assert.equal(state.course.people.length, 1);
+  assert.equal(state.revision, 2);
+  const other = await (await call(api, "u2", "other@example.test")).json();
+  assert.equal(other.person, null);
+  assert.doesNotMatch(
+    JSON.stringify(other),
+    /Alice Nurse|alice@example|123|owner_id|people/,
+  );
+  const advance = async (stage) => {
+    const current = await get();
+    current.course.stage = stage;
+    const res = await provider(cp, "PUT", current);
+    assert.equal(res.status, 200);
+  };
+  await advance(1);
+  assert.equal((await (await alice()).json()).zoom, course.zoom);
+  assert.equal(
+    (await (await call(api, "u2", "other@example.test")).json()).zoom,
+    "",
+  );
+  assert.equal(
+    (
+      await call(api, "u2", "other@example.test", "POST", {
+        action: "register",
+        ...intake,
+      })
+    ).status,
+    409,
+  );
+  const response = {
+    q0: "4",
+    q1: "5",
+    q2: "3",
+    q3: "4",
+    feedback: "More examples.",
+  };
+  assert.equal((await alice("evaluate", response)).status, 409);
+  await advance(2);
+  assert.equal(
+    (
+      await call(api, "u2", "other@example.test", "POST", {
+        action: "evaluate",
+        ...response,
+        email: "alice@example.test",
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await alice("evaluate", { ...response, q1: "7" })).status, 422);
+  assert.equal((await alice("evaluate", response)).status, 200);
+  assert.equal((await alice("evaluate", { ...response, q0: "1" })).status, 200);
+  state = await get();
+  assert.deepEqual(state.course.people[0].response, response);
+  assert.equal(state.course.people[0].evaluated, true);
+  const rosterPerson = {
+    name: "Imported Nurse",
+    email: "import@example.test",
+    paid: true,
+    evaluated: false,
+    issued: false,
+    minutes: null,
+  };
+  state.course.people.push(rosterPerson);
+  await provider(cp, "PUT", state);
+  assert.equal(
+    (await (await call(api, "u3", "IMPORT@example.test")).json()).person.name,
+    "Imported Nurse",
+  );
+  await advance(3);
+  assert.equal((await (await alice()).json()).person.issued, false);
+  assert.equal((await alice("evaluate", response)).status, 409);
+  state = await get();
+  state.course.people[0].issued = true;
+  await provider(cp, "PUT", state);
+  assert.equal((await (await alice()).json()).person.issued, true);
+  assert.equal(
+    (await (await call(api, "u4", "alice@example.test")).json()).person,
+    null,
+  );
+  assert.equal((await call(cp, "u1", "alice@example.test")).status, 404);
+  local.close();
+});

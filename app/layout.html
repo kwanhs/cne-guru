@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#105f4d" />
+    <title>HKNurseBase CNE · Course workspace</title>
+    <style>
+      /* STYLES */
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">HKNurseBase <span>CNE</span></div>
+      <div class="headerinfo">
+        <span id="courseStatus" role="status"></span
+        ><button id="mode" hidden>Participant preview</button>
+      </div>
+    </header>
+    <div class="layout">
+      <aside>
+        <div class="navlabel">Course workspace</div>
+        <div class="coursemenu">
+          <label class="selectcourse"
+            ><select
+              id="courses"
+              aria-label="Choose course"
+              disabled
+            ></select></label
+          ><button id="newCourse" class="navbtn" disabled>New course</button>
+        </div>
+        <div class="navlabel" id="navtitle">Course administration</div>
+        <nav id="nav" aria-label="Course navigation"></nav>
+      </aside>
+      <main id="main" aria-busy="true"><p>Opening course workspace…</p></main>
+    </div>
+    <div id="toast" role="status"></div>
+    <dialog id="dialog">
+      <form id="dialogform">
+        <h2 id="dialogtitle"></h2>
+        <div id="dialogbody"></div>
+        <div class="actions">
+          <button class="primary" id="dialogaction">Save</button
+          ><button type="button" id="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module">
+      /* APPLICATION */
+    </script>
+  </body>
+</html>

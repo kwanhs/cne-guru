@@ -1,86 +1,2340 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CNE Workspace · Prototype</title><style>
-:root{font-family:Inter,system-ui,sans-serif;color:#172c37;background:#f3f6f8;font-size:16px}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,a,input,select,textarea{outline-offset:4px}button,a{cursor:pointer}button{border:1px solid #ccd7de;border-radius:8px;background:white;padding:10px 16px;color:#183b47}button.primary{background:#076d73;border-color:#076d73;color:white}button:hover{filter:brightness(.95)}a{color:#076d73}.top{background:#102f3c;color:white;padding:18px 30px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font-weight:750;font-size:21px}.brand span{color:#7ed9ca}.tag{font-size:13px;letter-spacing:.04em;color:#b9d6dd}.layout{display:grid;grid-template-columns:225px 1fr;min-height:calc(100vh - 72px)}aside{padding:28px 18px;background:white;border-right:1px solid #dde5ea}nav button{display:block;width:100%;text-align:left;margin:5px 0;border:0;background:transparent}nav button.active{background:#e3f3ef;color:#076d73;font-weight:700}.navlabel{font-size:13px;color:#73848e;margin:20px 16px 10px}main{max-width:1200px;width:100%;padding:32px 40px}.eyebrow{text-transform:uppercase;letter-spacing:.1em;font-size:13px;color:#647d87}h1{font-size:32px;letter-spacing:-1px;margin:8px 0 10px}h2{font-size:20px;margin:0 0 16px}h3{font-size:17px}p{line-height:1.6}.muted{color:#607781}.head{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:24px}.card{background:white;border:1px solid #dce5e9;border-radius:14px;padding:24px;margin-bottom:20px}.hero{background:#123e4b;color:white;border:0}.hero .muted{color:#c3dce1}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.two{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}.stat{font-size:30px;font-weight:750;display:block;margin-top:8px}.pill{display:inline-block;border-radius:20px;background:#e7f4ef;color:#14654d;padding:5px 10px;font-size:13px}.pill.amber{background:#fff0d5;color:#835a14}.pill.gray{background:#edf1f4;color:#576b77}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between}.steps{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.steps button{font-size:14px}.notice{background:#eaf3f8;border-left:3px solid #6094b3;padding:12px 16px;border-radius:4px;font-size:14px;line-height:1.5;margin-bottom:20px}label{display:block;margin-bottom:16px;font-size:14px;font-weight:600}input,select,textarea{display:block;width:100%;border:1px solid #c9d5dc;border-radius:7px;padding:11px;margin-top:7px;background:white;color:#172c37}textarea{min-height:90px}input[type=checkbox]{display:inline;width:auto;margin-right:8px}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th{color:#607781;background:#f7f9fa;font-weight:550}td,th{padding:14px 10px;border-bottom:1px solid #e6ecef}.tablewrap{overflow-x:auto}.small{font-size:14px}.course{display:grid;grid-template-columns:1fr auto;gap:20px}.progress{height:7px;background:#e6edf0;border-radius:8px;overflow:hidden;margin-top:15px}.progress i{display:block;background:#2ca88b;height:100%}.blank{padding:30px;text-align:center}.public{max-width:720px;margin:auto}.certificate{text-align:center;border:6px double #b8a77b;padding:45px 20px;background:#fffef9}.certificate h2{font-family:Georgia,serif;font-size:30px}.certificate .name{font-family:Georgia,serif;font-size:34px;color:#086e73}.ratings{display:flex;gap:8px;margin-top:10px}.ratings label{flex:1;text-align:center;background:#f4f7f8;padding:10px 5px;border-radius:7px;font-size:14px}.ratings input{margin:5px auto;width:auto}#toast{position:fixed;bottom:20px;right:20px;background:#102f3c;color:white;padding:14px 20px;border-radius:9px;max-width:85vw;display:none;z-index:10}footer{font-size:13px;color:#6a808b;padding:10px 0 30px}dialog{border:0;border-radius:14px;padding:28px;max-width:480px;width:90%}dialog::backdrop{background:#102f3c88}@media(max-width:800px){.layout{grid-template-columns:1fr}aside{padding:10px;border-right:0;border-bottom:1px solid #ddd}nav{display:flex;overflow:auto}nav button{white-space:nowrap;width:auto}.navlabel,aside>.small{display:none}main{padding:24px 18px}.grid,.two{grid-template-columns:1fr}.head{align-items:flex-start}.top{padding:16px 18px}.top .tag{display:none}h1{font-size:27px}.course{grid-template-columns:1fr}.ratings{gap:4px}.ratings label{font-size:12px}}
-
-:root{background:#fff;color:#232e2d;font-family:system-ui,sans-serif}
-.top{background:white;color:#153e35;border-bottom:1px solid #c8d2ce;padding:14px 28px}.brand{letter-spacing:-.045em}.brand span{font-size:14px;letter-spacing:.05em;color:#47695f;border-left:1px solid #aebdb7;margin-left:8px;padding-left:11px}.tag{color:#5d6d65;letter-spacing:0}
-aside{background:#f6f8f6}.navlabel,.context{color:#50665d;font-size:14px}.context{margin-bottom:6px}.layout{min-height:calc(100vh - 70px)}.head{border-bottom:2px solid #315f51;padding-bottom:22px}h1{font-family:Georgia,serif;font-weight:normal;font-size:clamp(28px,3vw,42px);line-height:1.15}
-button,input,select,textarea,.pill,dialog{border-radius:4px}nav button.active{background:#deebe4;color:#194c38}.card{padding:22px 0;border:0;border-bottom:1px solid #ccd7d0;border-radius:0}.hero{background:white;color:inherit}.hero .muted{color:#50665d}.head+.card{padding-top:0}.sectionhead{margin-bottom:16px}.sectionhead h2{margin:0}.count{color:#586d63;font-size:16px;font-weight:normal}.followup{max-width:520px}.followup button{display:flex;justify-content:space-between;width:100%;padding:13px 0;background:transparent;border:0;border-bottom:1px solid #d5dfd9;border-radius:0;color:#165641}.followup button:hover{text-decoration:underline}.tablewrap th[scope=row]{background:white;color:inherit}.notice{background:#f3f6f3;border-color:#8b9f91}.certificate{border:5px double #b8a77b;padding:32px}.public .hero .pill{background:transparent;padding:0}.public .eyebrow{margin-bottom:12px}.grid{gap:24px}footer{padding-top:28px}main{min-width:0}.public{max-width:680px}
-@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.top{padding:12px 16px}.head{flex-wrap:wrap}.grid{grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:12px}.grid .card{margin:0}.sectionhead{align-items:center}}
-.timeline{display:grid;grid-template-columns:repeat(4,1fr);list-style:none;padding:0;margin:10px 0 32px;gap:8px}.timeline li{border-top:3px solid #d8dfdb;padding:10px 0;color:#5c6861;font-weight:600}.timeline small{display:block;font-weight:400;font-size:13px;margin-bottom:5px}.timeline .current{border-color:#096b58;color:#075747}.timeline .complete{border-color:#8ba89c}.stagework{margin:0 0 24px}.next{margin:28px 0}.stagework h2{margin-bottom:4px}@media(max-width:650px){.timeline{grid-template-columns:1fr 1fr;font-size:14px;gap:10px}.timeline li{padding-top:5px}}@media print{.timeline{display:none}}
-</style><header class="top"><div class="brand">HKNurseBase <span>CNE</span></div><div class="row"><span class="tag">Sample course</span><button id="mode" onclick="go(state.view==='provider'?stages[state.stage].participant:'overview')">Participant preview</button></div></header><div class="layout"><aside><div class="navlabel"><span id="navtitle">Course administration</span></div><nav id="nav"></nav></aside><main id="main"></main></div><div id="toast" role="status"></div><dialog id="add"><form id="addform"><h2>Add participant</h2><label>Full name<input name="name" required></label><label>Email<input name="email" type="email" required></label><div class="row"><button class="primary">Add to course</button><button type="button" onclick="document.querySelector('#add').close()">Cancel</button></div></form></dialog><script>
-const state={view:'provider',page:'overview',stage:0,previewEmail:'alex@example.test',course:'Clinical Update: Wound Care',date:'2027-01-23T19:00',people:[{name:'Alex Chan',email:'alex@example.test',paid:true,minutes:0,evaluated:false,issued:false},{name:'Jamie Wong',email:'jamie@example.test',paid:false,minutes:0,evaluated:false,issued:false},{name:'Sam Lee',email:'sam@example.test',paid:true,minutes:0,evaluated:false,issued:false}],registered:false,evaluation:false,responses:[],instructions:'Pay the course provider directly. They will confirm payment on your registration.'};
-const pages=[['overview','Overview'],['setup','Course setup'],['participants','Participants'],['attendance','Attendance'],['evaluations','Evaluations'],['certificates','Certificates']];
-const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(window.tid);window.tid=setTimeout(()=>$('#toast').style.display='none',4000)}
-const stages=[
-  {name:'Enrolment',participant:'register',tools:['setup','participants'],move:'Close enrolment & start session'},
-  {name:'Live session',participant:'live',tools:[],move:'End session & open evaluation'},
-  {name:'Attendance & evaluation',participant:'evaluation',tools:['attendance','evaluations'],move:'Close review & prepare certificates'},
-  {name:'Certificates',participant:'certificate',tools:['certificates']}
-];
-const participantPages=stages.map(stage=>stage.participant);
-function go(p){
-  const stage=stages[state.stage];
-  const participant=participantPages.includes(p);
-  state.view=participant?'participant':'provider';
-  state.page=participant?stage.participant:(stage.tools.includes(p)?p:'overview');
-  location.hash=state.page;
-  render();
-  window.scrollTo(0,0);
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#105f4d" />
+    <title>HKNurseBase CNE · Course workspace</title>
+    <style>
+      :root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #172c37;
+  background: #f3f6f8;
+  font-size: 16px;
 }
-function advance(){
-  if(state.view==='provider' && state.stage<stages.length-1){
-    state.stage++;
-    go('overview');
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button,
+a,
+input,
+select,
+textarea {
+  outline-offset: 4px;
+}
+button,
+a {
+  cursor: pointer;
+}
+button {
+  border: 1px solid #ccd7de;
+  border-radius: 8px;
+  background: white;
+  padding: 10px 16px;
+  color: #183b47;
+}
+button.primary {
+  background: #076d73;
+  border-color: #076d73;
+  color: white;
+}
+button:hover {
+  filter: brightness(0.95);
+}
+a {
+  color: #076d73;
+}
+.top {
+  background: #102f3c;
+  color: white;
+  padding: 18px 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.brand {
+  font-weight: 750;
+  font-size: 21px;
+}
+.brand span {
+  color: #7ed9ca;
+}
+.tag {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #b9d6dd;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 225px 1fr;
+  min-height: calc(100vh - 72px);
+}
+aside {
+  padding: 28px 18px;
+  background: white;
+  border-right: 1px solid #dde5ea;
+}
+nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 5px 0;
+  border: 0;
+  background: transparent;
+}
+nav button.active {
+  background: #e3f3ef;
+  color: #076d73;
+  font-weight: 700;
+}
+.navlabel {
+  font-size: 13px;
+  color: #73848e;
+  margin: 20px 16px 10px;
+}
+main {
+  max-width: 1200px;
+  width: 100%;
+  padding: 32px 40px;
+}
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 13px;
+  color: #647d87;
+}
+h1 {
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 8px 0 10px;
+}
+h2 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+h3 {
+  font-size: 17px;
+}
+p {
+  line-height: 1.6;
+}
+.muted {
+  color: #607781;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+.card {
+  background: white;
+  border: 1px solid #dce5e9;
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 20px;
+}
+.hero {
+  background: #123e4b;
+  color: white;
+  border: 0;
+}
+.hero .muted {
+  color: #c3dce1;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 20px;
+}
+.stat {
+  font-size: 30px;
+  font-weight: 750;
+  display: block;
+  margin-top: 8px;
+}
+.pill {
+  display: inline-block;
+  border-radius: 20px;
+  background: #e7f4ef;
+  color: #14654d;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.pill.amber {
+  background: #fff0d5;
+  color: #835a14;
+}
+.pill.gray {
+  background: #edf1f4;
+  color: #576b77;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.between {
+  justify-content: space-between;
+}
+.steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+.steps button {
+  font-size: 14px;
+}
+.notice {
+  background: #eaf3f8;
+  border-left: 3px solid #6094b3;
+  padding: 12px 16px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+label {
+  display: block;
+  margin-bottom: 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  border: 1px solid #c9d5dc;
+  border-radius: 7px;
+  padding: 11px;
+  margin-top: 7px;
+  background: white;
+  color: #172c37;
+}
+textarea {
+  min-height: 90px;
+}
+input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  margin-right: 8px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+th {
+  color: #607781;
+  background: #f7f9fa;
+  font-weight: 550;
+}
+td,
+th {
+  padding: 14px 10px;
+  border-bottom: 1px solid #e6ecef;
+}
+.tablewrap {
+  overflow-x: auto;
+}
+.small {
+  font-size: 14px;
+}
+.course {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+}
+.progress {
+  height: 7px;
+  background: #e6edf0;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 15px;
+}
+.progress i {
+  display: block;
+  background: #2ca88b;
+  height: 100%;
+}
+.blank {
+  padding: 30px;
+  text-align: center;
+}
+.public {
+  max-width: 720px;
+  margin: auto;
+}
+.certificate {
+  text-align: center;
+  border: 6px double #b8a77b;
+  padding: 45px 20px;
+  background: #fffef9;
+}
+.certificate h2 {
+  font-family: Georgia, serif;
+  font-size: 30px;
+}
+.certificate .name {
+  font-family: Georgia, serif;
+  font-size: 34px;
+  color: #086e73;
+}
+.ratings {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ratings label {
+  flex: 1;
+  text-align: center;
+  background: #f4f7f8;
+  padding: 10px 5px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.ratings input {
+  margin: 5px auto;
+  width: auto;
+}
+#toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  background: #102f3c;
+  color: white;
+  padding: 14px 20px;
+  border-radius: 9px;
+  max-width: 85vw;
+  display: none;
+  z-index: 10;
+}
+footer {
+  font-size: 13px;
+  color: #6a808b;
+  padding: 10px 0 30px;
+}
+dialog {
+  border: 0;
+  border-radius: 14px;
+  padding: 28px;
+  max-width: 480px;
+  width: 90%;
+}
+dialog::backdrop {
+  background: #102f3c88;
+}
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    padding: 10px;
+    border-right: 0;
+    border-bottom: 1px solid #ddd;
+  }
+  nav {
+    display: flex;
+    overflow: auto;
+  }
+  nav button {
+    white-space: nowrap;
+    width: auto;
+  }
+  .navlabel,
+  aside > .small {
+    display: none;
+  }
+  main {
+    padding: 24px 18px;
+  }
+  .grid,
+  .two {
+    grid-template-columns: 1fr;
+  }
+  .head {
+    align-items: flex-start;
+  }
+  .top {
+    padding: 16px 18px;
+  }
+  .top .tag {
+    display: none;
+  }
+  h1 {
+    font-size: 27px;
+  }
+  .course {
+    grid-template-columns: 1fr;
+  }
+  .ratings {
+    gap: 4px;
+  }
+  .ratings label {
+    font-size: 12px;
   }
 }
-function progress(){
-  return `<ol class="timeline" aria-label="Course progress">${stages.map((step,i)=>{
-    const status=i<state.stage?'Complete':i===state.stage?'Current':'Upcoming';
-    return `<li class="${status.toLowerCase()}" ${i===state.stage?'aria-current="step"':''}><small>${status}</small>${step.name}</li>`;
-  }).join('')}</ol>`;
+
+:root {
+  background: #fff;
+  color: #232e2d;
+  font-family: system-ui, sans-serif;
 }
-function courseDate(){return new Date(state.date+'Z').toLocaleString('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' HKT'}
-function start(){return `<div class="head"><div><h1>${pages.find(p=>p[0]===state.page)?.[1]||'Course workspace'}</h1><div class="muted">${esc(state.course)} · ${courseDate()}</div></div></div>`}
-function table(headers,rows){return `<div class="tablewrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`}
-function render(){const participant=state.view==='participant';$('#navtitle').textContent=participant?'Participant forms':'Course administration';$('#mode').textContent=participant?'Back to provider':'Participant preview';const stage=stages[state.stage];
-const links=participant?[[stage.participant,stage.name]]:pages.filter(([p])=>p==='overview'||stage.tools.includes(p));
-$('#nav').innerHTML=links.map(([p,l])=>`<button class="${state.page===p?'active':''}" onclick="go('${p}')">${l}</button>`).join('');
-let h=participant?'':start();
-const n=state.people.length,ev=state.people.filter(p=>p.evaluated).length;
-const viewer=state.people.find(p=>p.email===state.previewEmail);
-if(state.page==='overview'){
-  const issued=state.people.filter(p=>p.issued).length;
-  const summary=[
-    `${n} enrolled · ${state.people.filter(p=>!p.paid).length} awaiting payment`,
-    'The sample Zoom session is in progress. End the session when teaching finishes.',
-    `${ev} of ${n} evaluations received. Check the Zoom attendance report before preparing certificates.`,
-    `${issued} of ${n} certificates issued. Review each participant’s record to decide eligibility.`
+.top {
+  background: white;
+  color: #153e35;
+  border-bottom: 1px solid #c8d2ce;
+  padding: 14px 28px;
+}
+.brand {
+  letter-spacing: -0.045em;
+}
+.brand span {
+  font-size: 14px;
+  letter-spacing: 0.05em;
+  color: #47695f;
+  border-left: 1px solid #aebdb7;
+  margin-left: 8px;
+  padding-left: 11px;
+}
+.tag {
+  color: #5d6d65;
+  letter-spacing: 0;
+}
+aside {
+  background: #f6f8f6;
+}
+.navlabel,
+.context {
+  color: #50665d;
+  font-size: 14px;
+}
+.context {
+  margin-bottom: 6px;
+}
+.layout {
+  min-height: calc(100vh - 70px);
+}
+.head {
+  border-bottom: 2px solid #315f51;
+  padding-bottom: 22px;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 1.15;
+}
+button,
+input,
+select,
+textarea,
+.pill,
+dialog {
+  border-radius: 4px;
+}
+nav button.active {
+  background: #deebe4;
+  color: #194c38;
+}
+.card {
+  padding: 22px 0;
+  border: 0;
+  border-bottom: 1px solid #ccd7d0;
+  border-radius: 0;
+}
+.hero {
+  background: white;
+  color: inherit;
+}
+.hero .muted {
+  color: #50665d;
+}
+.head + .card {
+  padding-top: 0;
+}
+.sectionhead {
+  margin-bottom: 16px;
+}
+.sectionhead h2 {
+  margin: 0;
+}
+.count {
+  color: #586d63;
+  font-size: 16px;
+  font-weight: normal;
+}
+.followup {
+  max-width: 520px;
+}
+.followup button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #d5dfd9;
+  border-radius: 0;
+  color: #165641;
+}
+.followup button:hover {
+  text-decoration: underline;
+}
+.tablewrap th[scope="row"] {
+  background: white;
+  color: inherit;
+}
+.notice {
+  background: #f3f6f3;
+  border-color: #8b9f91;
+}
+.certificate {
+  border: 5px double #b8a77b;
+  padding: 32px;
+}
+.public .hero .pill {
+  background: transparent;
+  padding: 0;
+}
+.public .eyebrow {
+  margin-bottom: 12px;
+}
+.grid {
+  gap: 24px;
+}
+footer {
+  padding-top: 28px;
+}
+main {
+  min-width: 0;
+}
+.public {
+  max-width: 680px;
+}
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .top {
+    padding: 12px 16px;
+  }
+  .head {
+    flex-wrap: wrap;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 12px;
+  }
+  .grid .card {
+    margin: 0;
+  }
+  .sectionhead {
+    align-items: center;
+  }
+}
+.timeline {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 32px;
+  gap: 8px;
+}
+.timeline li {
+  border-top: 3px solid #d8dfdb;
+  padding: 10px 0;
+  color: #5c6861;
+  font-weight: 600;
+}
+.timeline small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+.timeline .current {
+  border-color: #096b58;
+  color: #075747;
+}
+.timeline .complete {
+  border-color: #8ba89c;
+}
+.stagework {
+  margin: 0 0 24px;
+}
+.next {
+  margin: 28px 0;
+}
+.stagework h2 {
+  margin-bottom: 4px;
+}
+@media (max-width: 650px) {
+  .timeline {
+    grid-template-columns: 1fr 1fr;
+    font-size: 14px;
+    gap: 10px;
+  }
+  .timeline li {
+    padding-top: 5px;
+  }
+}
+@media print {
+  .timeline {
+    display: none;
+  }
+}
+
+:root {
+  color: #203c34;
+  background: #fcfdfb;
+}
+.top {
+  min-height: 70px;
+}
+.layout {
+  grid-template-columns: 235px minmax(0, 1fr);
+}
+aside {
+  padding: 26px 18px;
+}
+.brand {
+  font-size: 22px;
+}
+main {
+  max-width: 1180px;
+  padding: 35px clamp(20px, 4vw, 58px);
+}
+.top .tag {
+  font-size: 14px;
+}
+.navlabel {
+  margin: 24px 0 8px;
+}
+.navlabel:first-child {
+  margin-top: 0;
+}
+.navbtn {
+  width: 100%;
+  margin: 9px 0 4px;
+}
+.current-course {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.headerinfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.stagework {
+  margin: 24px 0;
+}
+.stagework p {
+  margin-top: 4px;
+}
+label {
+  line-height: 1.5;
+}
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+.notice {
+  color: #344c40;
+}
+.summarygrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid #d2ddd4;
+  margin: 18px 0;
+}
+.summarygrid > div {
+  padding: 15px 12px 15px 0;
+}
+.summarygrid b {
+  display: block;
+  font-size: 26px;
+  color: #1b4d3c;
+}
+.summarygrid span {
+  color: #51675b;
+  font-size: 14px;
+}
+.bar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bar h2 {
+  margin: 0;
+}
+.section {
+  margin: 28px 0;
+}
+.section > p {
+  margin: 6px 0 14px;
+}
+.chip {
+  background: #edf4ef;
+  border-radius: 4px;
+  color: #265541;
+  padding: 4px 8px;
+  font-size: 14px;
+  display: inline-block;
+}
+.exception {
+  border-left: 3px solid #bc8938;
+  background: #fbf7ee;
+  padding: 14px;
+  margin: 10px 0;
+}
+.exception p {
+  margin: 3px 0 8px;
+}
+.exception input {
+  max-width: 360px;
+}
+.exception label {
+  margin: 6px 0;
+}
+.smallinput {
+  width: 95px;
+  margin: 0;
+}
+.rowname {
+  font-weight: 650;
+}
+.sub {
+  display: block;
+  color: #5c7064;
+  font-size: 0.87rem;
+  overflow-wrap: anywhere;
+}
+.stagework button,
+.next button {
+  min-height: 42px;
+}
+.linklike {
+  border: 0;
+  background: transparent;
+  color: #076450;
+  text-decoration: underline;
+  padding: 6px;
+}
+.pagebar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.pagebar button {
+  padding: 5px 10px;
+}
+.empty {
+  padding: 18px 0;
+  color: #52685b;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.message {
+  padding: 12px 16px;
+  background: #f8f1e4;
+  color: #58441e;
+  margin: 8px 0;
+}
+.reviewtable td {
+  vertical-align: top;
+}
+.metadata {
+  margin: 7px 0 0;
+}
+.small.muted {
+  line-height: 1.55;
+}
+.upload {
+  display: inline-block;
+  padding: 10px 16px;
+  border: 1px solid #ccd7de;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 400;
+  margin: 0;
+}
+.upload:focus-within {
+  outline: 2px solid #156e5f;
+}
+.fileinput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.primary,
+.upload.primary {
+  background: #105f4d;
+  color: white;
+  border-color: #105f4d;
+}
+dialog {
+  max-height: 85vh;
+  overflow: auto;
+}
+.fail {
+  padding: 20px;
+  border-left: 4px solid #bb7956;
+  background: #fff7ef;
+}
+.formcard {
+  max-width: 660px;
+}
+.selectcourse {
+  margin: 0;
+  font-weight: 400;
+}
+.selectcourse select {
+  width: 100%;
+}
+.timeline {
+  margin: 15px 0 24px;
+}
+.bar button {
+  font-size: 14px;
+}
+.hide {
+  display: none !important;
+}
+#courseStatus {
+  font-size: 14px;
+  color: #51685b;
+}
+.reviewsource {
+  max-width: 90ch;
+}
+.reviewsource li {
+  margin-bottom: 3px;
+}
+details summary {
+  cursor: pointer;
+  color: #165641;
+}
+input[type="number"] {
+  max-width: 200px;
+}
+.cert-title {
+  font-family: Georgia, serif;
+  font-size: 32px;
+}
+textarea {
+  resize: vertical;
+}
+a.button {
+  display: inline-block;
+  background: #105f4d;
+  color: white;
+  padding: 11px 18px;
+  text-decoration: none;
+  border-radius: 4px;
+}
+footer {
+  margin-top: 24px;
+  border-top: 1px solid #d2ddd4;
+}
+.tokenrow {
+  background: #f4f7f3;
+  padding: 8px 13px;
+}
+.tokenrow label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tokenrow select {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside {
+    padding: 10px 16px;
+  }
+  .coursemenu {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .coursemenu select {
+    margin: 0;
+  }
+  .coursemenu .navbtn {
+    width: auto;
+    white-space: nowrap;
+    margin: 0;
+  }
+  .navlabel {
+    display: none;
+  }
+  .top {
+    flex-wrap: wrap;
+    min-height: 60px;
+  }
+  main {
+    padding: 18px 16px;
+  }
+  .summarygrid {
+    gap: 6px;
+  }
+  .summarygrid > div {
+    padding: 9px 2px;
+  }
+  .summarygrid b {
+    font-size: 22px;
+  }
+  .headerinfo {
+    gap: 7px;
+  }
+  .headerinfo button {
+    font-size: 14px;
+    padding: 8px;
+  }
+  .summarygrid span {
+    font-size: 13px;
+  }
+  .pagebar {
+    justify-content: start;
+  }
+  .cert-title {
+    font-size: 25px;
+  }
+}
+@media print {
+  header,
+  aside,
+  .timeline,
+  footer,
+  button,
+  .notice,
+  .tokenrow,
+  #toast,
+  #courseStatus {
+    display: none !important;
+  }
+  .layout {
+    display: block;
+  }
+  main {
+    max-width: none;
+  }
+  .certificate {
+    break-inside: avoid;
+  }
+}
+.learner .layout {
+  display: block;
+}
+.learner main {
+  max-width: 850px;
+  margin: 0 auto;
+}
+.learner aside {
+  display: none;
+}
+
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">HKNurseBase <span>CNE</span></div>
+      <div class="headerinfo">
+        <span id="courseStatus" role="status"></span
+        ><button id="mode" hidden>Participant preview</button>
+      </div>
+    </header>
+    <div class="layout">
+      <aside>
+        <div class="navlabel">Course workspace</div>
+        <div class="coursemenu">
+          <label class="selectcourse"
+            ><select
+              id="courses"
+              aria-label="Choose course"
+              disabled
+            ></select></label
+          ><button id="newCourse" class="navbtn" disabled>New course</button>
+        </div>
+        <div class="navlabel" id="navtitle">Course administration</div>
+        <nav id="nav" aria-label="Course navigation"></nav>
+      </aside>
+      <main id="main" aria-busy="true"><p>Opening course workspace…</p></main>
+    </div>
+    <div id="toast" role="status"></div>
+    <dialog id="dialog">
+      <form id="dialogform">
+        <h2 id="dialogtitle"></h2>
+        <div id="dialogbody"></div>
+        <div class="actions">
+          <button class="primary" id="dialogaction">Save</button
+          ><button type="button" id="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module">
+      function parseCsv(text) {
+  const rows = [];
+  let row = [],
+    field = "",
+    quoted = false,
+    closed = false;
+  text = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (ch === "," || ch === "\n" || ch === "\r") {
+      row.push(field);
+      field = "";
+      closed = false;
+      if (ch !== ",") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        if (row.some((c) => c.trim())) rows.push(row);
+        row = [];
+      }
+    } else if (!field && !closed && ch === '"') quoted = true;
+    else if (closed && !/\s/.test(ch))
+      throw Error("Unexpected text after a quoted CSV field.");
+    else field += ch;
+  }
+  if (quoted) throw Error("The CSV ends inside a quoted field.");
+  row.push(field);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+}
+
+const norm = (s) => (s || "").trim().toLowerCase();
+const aliases = {
+  name: [
+    "name",
+    "name (original name)",
+    "participant name",
+    "display name",
+    "user name",
+    "name (original name in zoom)",
+  ],
+  email: ["user email", "email", "email address", "participant email"],
+  duration: [
+    "duration (minutes)",
+    "duration (min)",
+    "total duration (minutes)",
+    "duration (mins)",
+    "minutes attended",
+    "duration",
+  ],
+  start: ["join time", "join date/time"],
+  end: ["leave time", "leave date/time"],
+};
+function columns(row) {
+  const names = row.map(norm);
+  return Object.fromEntries(
+    Object.entries(aliases).map(([k, labels]) => [
+      k,
+      names.findIndex((s) => labels.includes(s)),
+    ]),
+  );
+}
+
+// Resolve Zoom's US-style timestamp and ISO exports without using the browser's local timezone.
+function time(value) {
+  const v = value.trim();
+  if (
+    /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?$/i.test(
+      v,
+    )
+  ) {
+    const iso = v.replace(" ", "T");
+    return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(iso) ? iso : iso + "Z");
+  }
+  const m = v.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i,
+  );
+  if (!m) return NaN;
+  let [, month, day, year, hour, minute, second = "0", ampm] = m;
+  hour = Number(hour);
+  if (
+    hour > 23 ||
+    +minute > 59 ||
+    +second > 59 ||
+    (ampm && (hour < 1 || hour > 12))
+  )
+    return NaN;
+  if (ampm) hour = (hour % 12) + (ampm.toUpperCase() === "PM" ? 12 : 0);
+  const date = new Date(
+    Date.UTC(+year, +month - 1, +day, hour, +minute, +second),
+  );
+  return date.getUTCMonth() === +month - 1 && date.getUTCDate() === +day
+    ? date.getTime()
+    : NaN;
+}
+function readReport(text, people) {
+  const rows = parseCsv(text);
+  const header = rows.findIndex((row) => {
+    const h = columns(row);
+    return (
+      (h.name >= 0 || h.email >= 0) &&
+      (h.duration >= 0 || (h.start >= 0 && h.end >= 0))
+    );
+  });
+  if (header < 0)
+    throw Error(
+      "Use a Zoom participant report with a name or email and either Duration (minutes) or Join Time and Leave Time.",
+    );
+  const h = columns(rows[header]),
+    records = rows.slice(header + 1);
+  if (!records.length || records.length > 30000)
+    throw Error("Use a report with 1 to 30,000 attendance rows.");
+  const byEmail = new Map(people.map((p) => [norm(p.email), p.email]));
+  return records.map((row, i) => {
+    const get = (k) => (row[h[k]] || "").trim();
+    const name = get("name"),
+      email = get("email"),
+      start = get("start"),
+      end = get("end"),
+      duration = get("duration");
+    const from = time(start),
+      to = time(end);
+    const interval =
+      Number.isFinite(from) &&
+      Number.isFinite(to) &&
+      to >= from &&
+      to - from <= 7 * 86400000
+        ? [from, to]
+        : null;
+    const minutes =
+      /^\d+(?:\.\d+)?$/.test(duration) && +duration <= 10080 ? +duration : null;
+    const issue =
+      !name && !email
+        ? "Missing name and email"
+        : (start || end) && !interval
+          ? "Check join and leave times"
+          : !interval && minutes === null
+            ? "Missing or invalid duration"
+            : "";
+    return {
+      row: i + 1,
+      name,
+      email,
+      start,
+      end,
+      interval,
+      minutes,
+      issue,
+      target: byEmail.get(norm(email)) || "",
+      skip: false,
+    };
+  });
+}
+function reconcile(records, overrides = new Map()) {
+  const groups = new Map(),
+    pending = [],
+    skipped = [];
+  for (const r of records) {
+    if (r.skip) {
+      skipped.push(r);
+      continue;
+    }
+    if (!r.target) {
+      pending.push(r);
+      continue;
+    }
+    if (!groups.has(r.target)) groups.set(r.target, []);
+    groups.get(r.target).push(r);
+  }
+  const matched = [...groups].map(([email, rows]) => {
+    let issue = "",
+      minutes = null;
+    const override = overrides.get(email);
+    if (override !== undefined) minutes = override;
+    else if (rows.some((r) => r.issue))
+      issue = "Check the source rows and enter reviewed minutes";
+    else if (rows.every((r) => r.interval)) {
+      const intervals = rows.map((r) => r.interval).sort((a, b) => a[0] - b[0]);
+      let total = 0,
+        [start, end] = intervals[0];
+      for (const [from, to] of intervals.slice(1)) {
+        if (from > end) {
+          total += end - start;
+          start = from;
+        }
+        end = Math.max(end, to);
+      }
+      minutes = Math.round((total + end - start) / 60000);
+    } else if (rows.length === 1) minutes = Math.round(rows[0].minutes);
+    else issue = "Multiple entries without complete timestamps";
+    if (minutes !== null && minutes > 10080) {
+      minutes = null;
+      issue = "Check total attendance time";
+    }
+    return { email, rows, minutes, issue, manual: override !== undefined };
+  });
+  return { matched, pending, skipped };
+}
+
+const learnerToken = location.pathname.startsWith("/join/")
+  ? location.pathname.slice("/join/".length)
+  : "";
+const $ = (selector) => document.querySelector(selector);
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const normalize = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase();
+const emailOK = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 254;
+const steps = [
+  {
+    title: "Enrolment",
+    tools: ["setup", "participants"],
+    participant: "register",
+    next: "Close enrolment & start session",
+  },
+  {
+    title: "Live session",
+    tools: [],
+    participant: "live",
+    next: "End session & open evaluation",
+  },
+  {
+    title: "Attendance & evaluation",
+    tools: ["attendance", "evaluations"],
+    participant: "evaluation",
+    next: "Close review & prepare certificates",
+  },
+  {
+    title: "Certificates",
+    tools: ["certificates"],
+    participant: "certificate",
+  },
+];
+const names = {
+  overview: "Overview",
+  setup: "Course setup",
+  participants: "Participants",
+  attendance: "Attendance",
+  evaluations: "Evaluations",
+  certificates: "Certificates",
+};
+const questions = [
+  "The course met its stated learning objectives.",
+  "The content was relevant to my practice.",
+  "The presentation was clear.",
+  "Overall, I was satisfied with the course.",
+];
+const newPerson = (name, email, paid = false) => ({
+  name,
+  email,
+  paid,
+  minutes: null,
+  evaluated: false,
+  issued: false,
+});
+const sampleTitle = "Clinical Update: Wound Care";
+function initialCourse(title = sampleTitle, sample = false) {
+  const date = sample
+    ? "2027-01-23T19:00"
+    : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
+  return {
+    course: title,
+    date,
+    duration: 120,
+    stage: 0,
+    zoom: "",
+    instructions:
+      "Pay the course provider directly. They will confirm payment on your registration.",
+    people: sample
+      ? [
+          newPerson("Alex Chan", "alex@example.test", true),
+          newPerson("Jamie Wong", "jamie@example.test"),
+          newPerson("Sam Lee", "sam@example.test", true),
+        ]
+      : [],
+    report: null,
+  };
+}
+let course,
+  courseId,
+  rev = 0,
+  catalog = [],
+  page = "overview",
+  view = "provider",
+  viewer = "",
+  working = false,
+  report = null,
+  reportError = "",
+  courseEpoch = 0,
+  modalAction;
+let rosterFilter = "",
+  rosterPage = 0,
+  reportPage = 0,
+  matchPage = 0,
+  reviewPage = 0;
+const size = 30,
+  fileDemo = location.protocol === "file:";
+const button = (text, act, cls = "", extra = "") =>
+  `<button type="button" data-act="${act}" class="${cls}" ${extra}>${esc(text)}</button>`;
+const pageButton = (p) =>
+  button(names[p], "go", page === p ? "active" : "", `data-page="${p}"`);
+const table = (heads, rows, empty = "No participants yet.") =>
+  rows.length
+    ? `<div class="tablewrap"><table><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : `<p class="empty">${esc(empty)}</p>`;
+const personCell = (p) =>
+  `<span class="rowname">${esc(p.name)}</span><span class="sub">${esc(p.email)}</span>`;
+const summary = (items) =>
+  `<div class="summarygrid">${items.map(([n, s]) => `<div><b>${n}</b><span>${s}</span></div>`).join("")}</div>`;
+function pager(count, at, key) {
+  return count <= size
+    ? ""
+    : `<div class="pagebar">${button("Previous", "paginate", "", `data-key="${key}" data-to="${at - 1}" ${at === 0 ? "disabled" : ""}`)}<span>${at * size + 1}–${Math.min(count, (at + 1) * size)} of ${count}</span>${button("Next", "paginate", "", `data-key="${key}" data-to="${at + 1}" ${(at + 1) * size >= count ? "disabled" : ""}`)}</div>`;
+}
+function dateLabel() {
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Hong_Kong",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(course.date + "+08:00")) + " HKT"
+  );
+}
+function toast(message) {
+  $("#toast").textContent = message;
+  $("#toast").style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => ($("#toast").style.display = "none"), 4500);
+}
+function setBusy(on) {
+  working = on;
+  for (const el of [$("#main"), $("aside"), $(".headerinfo"), $("#dialogform")])
+    el.inert = on;
+  $("#main").setAttribute("aria-busy", String(on));
+}
+async function request(path, options = {}) {
+  const res = await fetch(path, { ...options, cache: "no-store" });
+  let value;
+  try {
+    value = await res.json();
+  } catch {
+    throw Error(
+      "The workspace could not reach course storage. Reload to reconnect.",
+    );
+  }
+  if (!res.ok) {
+    const e = Error(value.error || "The course could not be saved.");
+    e.status = res.status;
+    throw e;
+  }
+  return value;
+}
+async function getCourse(id) {
+  if (fileDemo)
+    return JSON.parse(localStorage.getItem("hknursebase.v4." + id) || "null");
+  try {
+    return await request("/api/courses/" + id);
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+async function putCourse(id, revision, data) {
+  if (!fileDemo)
+    return request("/api/courses/" + id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision, course: data }),
+    });
+  const prior = await getCourse(id);
+  if ((prior?.revision || 0) !== revision)
+    throw Error("Course changed. Reload the latest version.");
+  const saved = { revision: revision + 1, course: data };
+  localStorage.setItem("hknursebase.v4." + id, JSON.stringify(saved));
+  return saved;
+}
+function listOptions() {
+  if (!catalog.some((k) => k.id === "sample"))
+    catalog.unshift({ id: "sample", title: sampleTitle });
+  $("#courses").innerHTML = catalog
+    .map(
+      (x) =>
+        `<option value="${esc(x.id)}" ${x.id === courseId ? "selected" : ""}>${esc(x.title)}${x.id === "sample" ? " (sample)" : ""}</option>`,
+    )
+    .join("");
+  $("#courses").disabled = false;
+  $("#newCourse").disabled = false;
+}
+function fail(message) {
+  $("#main").innerHTML =
+    `<section class="fail"><h1>Course workspace unavailable</h1><p>${esc(message)}</p>${button("Reload workspace", "reload")}</section>`;
+  $("#main").setAttribute("aria-busy", "false");
+}
+async function loadCourse(id, hash = "overview") {
+  const epoch = ++courseEpoch;
+  setBusy(true);
+  try {
+    const saved = await getCourse(id);
+    if (epoch !== courseEpoch) return;
+    if (!saved && id !== "sample")
+      throw Error("This course could not be found in your workspace.");
+    courseId = id;
+    course = saved?.course || initialCourse(sampleTitle, true);
+    rev = saved?.revision || 0;
+    report = null;
+    reportError = "";
+    viewer = course.people[0]?.email || "";
+    rosterFilter = "";
+    rosterPage = matchPage = reviewPage = reportPage = 0;
+    listOptions();
+    go(hash, false);
+    $("#mode").hidden = false;
+  } catch (e) {
+    fail(e.message);
+  } finally {
+    if (epoch === courseEpoch) setBusy(false);
+  }
+}
+async function save(change, message, after) {
+  if (working) return false;
+  setBusy(true);
+  $("#courseStatus").textContent = "Saving…";
+  const next = structuredClone(course);
+  const base = rev;
+  let ok = false;
+  try {
+    change(next);
+    const result = await putCourse(courseId, base, next);
+    course = next;
+    rev = result.revision;
+    ok = true;
+  } catch (e) {
+    // If a reply was lost, verify the stored edit before allowing a retry.
+    try {
+      const latest = await getCourse(courseId);
+      if (
+        latest &&
+        latest.revision === base + 1 &&
+        JSON.stringify(latest.course) === JSON.stringify(next)
+      ) {
+        course = latest.course;
+        rev = latest.revision;
+        ok = true;
+      }
+    } catch {}
+    if (!ok) {
+      $("#courseStatus").textContent = "Changes unsaved";
+      const alert = $("#saveError");
+      if (alert) {
+        alert.hidden = false;
+        alert.innerHTML = `${esc(e.message)} ${button("Reload saved course", "reload", "linklike")}`;
+      }
+      toast(e.message);
+    }
+  } finally {
+    setBusy(false);
+  }
+  if (ok) {
+    const item = catalog.find((k) => k.id === courseId);
+    if (item) item.title = course.course;
+    listOptions();
+    if (after) after();
+    else render();
+    if (message) toast(message);
+  }
+  return ok;
+}
+function go(target, setUrl = true) {
+  const stage = steps[course.stage];
+  view = steps.some((s) => s.participant === target)
+    ? "participant"
+    : "provider";
+  page =
+    view === "participant"
+      ? stage.participant
+      : stage.tools.includes(target)
+        ? target
+        : "overview";
+  const url = new URL(location.href);
+  url.searchParams.set("course", courseId);
+  url.hash = page;
+  if (!fileDemo && location.href !== url.href) {
+    if (setUrl) history.pushState({}, "", url);
+    else history.replaceState({}, "", url);
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+function timeline() {
+  return `<ol class="timeline" aria-label="Course progress">${steps
+    .map((s, i) => {
+      const status =
+        i < course.stage
+          ? "Complete"
+          : i === course.stage
+            ? "Current"
+            : "Upcoming";
+      return `<li class="${status.toLowerCase()}" ${i === course.stage ? 'aria-current="step"' : ""}><small>${status}</small>${s.title}</li>`;
+    })
+    .join("")}</ol>`;
+}
+function render() {
+  const stage = steps[course.stage],
+    participant = view === "participant";
+  $("#mode").textContent = participant
+    ? "Back to provider"
+    : "Participant preview";
+  $("#navtitle").textContent = participant
+    ? "Participant preview"
+    : "Course administration";
+  $("#nav").innerHTML = participant
+    ? `<button class="active" aria-current="page">${stage.title}</button>`
+    : ["overview", ...stage.tools].map(pageButton).join("");
+  $("#courseStatus").textContent = fileDemo
+    ? "Offline copy · this browser"
+    : rev
+      ? "Saved to workspace"
+      : courseId === "sample"
+        ? "Sample course"
+        : "";
+  const titles = {
+    register: "Course registration",
+    live: "Join the live session",
+    evaluation: "Course evaluation",
+    certificate: "Your course certificate",
+  };
+  const header = `<header class="head"><div>${page !== "overview" ? `<div class="context">${esc(course.course)}</div>` : ""}<h1>${esc(page === "overview" ? course.course : names[page] || titles[page])}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div></header>`;
+  const selectViewer =
+    participant && page !== "register" && course.people.length
+      ? `<div class="tokenrow"><label>Preview as <select id="viewer">${course.people.map((p) => `<option ${p.email === viewer ? "selected" : ""} value="${esc(p.email)}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</select></label></div>`
+      : "";
+  const sections = {
+    overview,
+    setup,
+    participants,
+    attendance,
+    evaluations,
+    certificates,
+    register: participantScreen,
+    live: participantScreen,
+    evaluation: participantScreen,
+    certificate: participantScreen,
+  };
+  $("#main").innerHTML =
+    header +
+    '<div id="saveError" class="message" role="alert" hidden></div>' +
+    timeline() +
+    selectViewer +
+    sections[page]() +
+    `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes stay in this browser. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
+}
+function overview() {
+  const s = course.stage,
+    stage = steps[s],
+    n = course.people.length,
+    paid = course.people.filter((p) => p.paid).length,
+    ev = course.people.filter((p) => p.evaluated).length,
+    recorded = course.people.filter((p) => p.minutes !== null).length,
+    issued = course.people.filter((p) => p.issued).length;
+  const subtitles = [
+    "Set up joining and payment details, then review the course roster.",
+    "Use the meeting link in participant preview to check how learners join.",
+    "Review the Zoom report while participants complete the course evaluation.",
+    "Review each participant’s attendance and feedback status before issuing a sample certificate.",
   ];
-  h=`<header class="head"><div><h1>${esc(state.course)}</h1><div class="muted">${courseDate()} · Zoom · 120 minutes</div></div></header>
-    ${progress()}<section class="stagework"><h2>${stage.name}</h2><p>${summary[state.stage]}</p>
-    <div class="row">${stage.tools.map(p=>`<button onclick="go('${p}')">${pages.find(([key])=>key===p)[1]}</button>`).join('')}</div></section>`;
-  if(state.stage===0) h+=table(['Participant','Payment'],state.people.slice(0,8).map(p=>`<tr><td>${esc(p.name)}</td><td>${p.paid?'Paid':'Awaiting payment'}</td></tr>`));
-  if(stage.move) h+=`<div class="next"><button class="primary" onclick="advance()">${stage.move}</button></div>`;
+  let h = `<section class="stagework"><h2>${stage.title}</h2><p class="muted">${subtitles[s]}</p>${summary(
+    s < 2
+      ? [
+          [n, "Enrolled"],
+          [paid, "Paid"],
+          [n - paid, "Awaiting payment"],
+        ]
+      : [
+          [n, "Enrolled"],
+          [recorded, "Attendance recorded"],
+          s === 3
+            ? [issued, "Sample certificates issued"]
+            : [ev, "Evaluations received"],
+        ],
+  )}<div class="actions">${stage.tools.map(pageButton).join("")}${!fileDemo ? button("Get participant link", "participantLink") : ""}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
+  if (!s)
+    h += `<section class="section"><h2>Enrolment roster</h2>${table(
+      ["Participant", "Payment"],
+      course.people
+        .slice(0, 8)
+        .map(
+          (p) =>
+            `<tr><td>${personCell(p)}</td><td>${p.paid ? "Paid" : "Awaiting payment"}</td></tr>`,
+        ),
+    )}</section>`;
+  if (stage.next)
+    h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
+  return h;
 }
-if(state.page==='live') h=`<section class="public"><h1>${esc(state.course)}</h1><h2>Live session</h2><p>${courseDate()} · Zoom</p><p>This demo simulates the live session. The evaluation opens when the provider ends the session.</p></section>`;
-if(state.page==='setup'){h+=`<div class="public"><form class="card" id="setup"><h2>Course details</h2><label>Course title<input name="title" value="${esc(state.course)}" required></label><label>Date and time · Hong Kong<input name="date" type="datetime-local" value="${state.date}" required></label><label>Format<select><option>Online via Zoom</option></select></label><label>Course duration<input value="120 minutes" readonly></label><label>Payment instructions<textarea name="instructions">${esc(state.instructions)}</textarea></label><button class="primary">Save changes</button></form><div class="notice">Use sample course details. CNE points and eligibility rules are pending confirmation.</div></div>`}
-if(state.page==='participants'){h+=`<div class="card"><div class="row between"><input id="search" aria-label="Search participants" placeholder="Search name or email" style="max-width:300px;margin:0" oninput="filterPeople(this.value)"><div class="row"><button onclick="$('#add').showModal()">Add participant</button><button onclick="download('participants.csv',['name,email,payment',...state.people.map(p=>[p.name,p.email,p.paid?'Paid':'Awaiting payment'].map(csv).join(','))].join('\\n'))">Export CSV</button><button onclick="$('#peoplecsv').click()">Import CSV</button><input hidden id="peoplecsv" style="display:none" type="file" accept=".csv" onchange="importPeople(this)"></div></div><p class="muted small">Select a payment status to update it.</p><div id="peopleTable"></div></div><div class="notice">CSV format: name,email. New demo participants start as awaiting payment. No email is sent and no data is stored on a server.</div>`}
-if(state.page==='attendance'){h+=`<div class="notice">Load the sample Zoom report or enter the minutes attended for each participant.</div><div class="card"><div class="row between"><div><h2>Attendance review</h2><p class="muted small">Illustrative 120-minute course · no automatic credit decision</p></div><button onclick="sampleAttendance()">Load sample Zoom attendance</button></div>${table(['Participant','Minutes attended','Review'],state.people.map((p,i)=>`<tr><td>${esc(p.name)}</td><td><input type="number" aria-label="Minutes for ${esc(p.name)}" min="0" max="120" value="${p.minutes}" style="width:100px;margin:0" onchange="state.people[${i}].minutes=Number(this.value);toast('Demo attendance updated')"></td><td><span class="pill ${p.minutes<100?'amber':''}">${p.minutes<100?'Needs review':'Ready for provider review'}</span></td></tr>`))}</div>`}
-if(state.page==='evaluations'){h+=`<div class="grid"><div class="card">Responses<span class="stat">${ev}</span></div><div class="card">Awaiting response<span class="stat">${n-ev}</span></div><div class="card">Completion<span class="stat">${Math.round(ev/n*100)}%</span></div></div><div class="card"><div class="row between"><h2>Standard course evaluation</h2><div class="row"><button onclick="go('evaluation')">Preview form</button><button onclick="download('evaluation-status.csv',['name,evaluation_completed',...state.people.map(p=>csv(p.name)+','+p.evaluated)].join('\\n'))">Export completion status</button></div></div><p class="muted">Learning objectives, relevance, presentation and overall experience, with optional written feedback.</p>${table(['Participant','Evaluation'],state.people.map(p=>`<tr><td>${esc(p.name)}</td><td><span class="pill ${p.evaluated?'':'gray'}">${p.evaluated?'Completed':'Awaiting response'}</span></td></tr>`))}</div><div class="notice">Template for discussion only; Nursing Council requirements have not been verified. Response anonymity and reporting rules remain to be decided. The CSV lists completion by participant.</div>`}
-if(state.page==='certificates'){h+=`<div class="notice">The provider decides eligibility. Evaluation completion is shown separately and does not automatically block a certificate. CNE points and approval details are omitted until confirmed.</div><div class="card"><h2>Review and issue</h2>${table(['Participant','Attendance','Evaluation','Certificate'],state.people.map((p,i)=>`<tr><td>${esc(p.name)}</td><td>${p.minutes} min</td><td>${p.evaluated?'Completed':'Pending'}</td><td>${p.issued?'<span class="pill">Issued in demo</span>':`<button onclick="issue(${i})">Review & issue</button>`}</td></tr>`))}<p class="muted small">Demo issuance changes the status only. No certificate email is sent.</p><button onclick="go('certificate')">View participant copy</button></div>`}
-if(state.page==='register'){h=`<div class="public"><div class="eyebrow">Course registration</div><div class="card hero"><span class="pill">Online · Zoom</span><h1>${esc(state.course)}</h1><p class="muted">${courseDate()}<br>120 minutes</p></div>${state.registered?`<div class="card blank"><h2>Registration received</h2><p>The provider will check your payment.</p></div>`:`<form class="card" id="registration"><h2>Register for this course</h2><label>Full name for your certificate<input name="name" required autocomplete="name"></label><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(state.instructions)}</div><label><input type="checkbox" required>I understand this is a prototype and will use sample details only.</label><button class="primary">Register</button></form>`}</div>`}
-if(state.page==='evaluation'){h=`<div class="public"><div class="eyebrow">Course evaluation</div><h1>How was the course?</h1><p class="muted">${esc(state.course)}</p>${state.evaluation?`<div class="card blank"><h2>Thank you for your feedback</h2><p>Your sample response has been recorded for this session only.</p><p>The provider will review attendance before issuing certificates.</p></div>`:`<form class="card" id="eval"><p class="muted small">Draft standard template · 1 strongly disagree, 5 strongly agree</p>${['The course met its stated learning objectives.','The content was relevant to my practice.','The presentation was clear.','Overall, I was satisfied with the course.'].map((q,i)=>`<fieldset style="border:0;padding:12px 0;margin:0"><legend>${q}</legend><div class="ratings">${[1,2,3,4,5].map(v=>`<label>${v}<input type="radio" name="q${i}" value="${v}" required></label>`).join('')}</div></fieldset>`).join('')}<label>What could be improved? · Optional<textarea name="feedback"></textarea></label><button class="primary">Submit feedback</button></form>`}</div>`}
-if(state.page==='certificate' && !viewer.issued) h=`<div class="public"><h1>Your course certificate</h1><p>${esc(viewer.name)} · Awaiting provider approval</p></div>`;
-if(state.page==='certificate' && viewer.issued){h=`<div class="public"><div class="eyebrow">Participant copy</div><h1>Your course certificate</h1><div class="notice">Sample layout only. This is not an accredited certificate and does not confirm CNE eligibility.</div><div class="card certificate"><div class="eyebrow">Demo provider</div><h2>Certificate of Attendance</h2><p>This sample recognises</p><p class="name">${esc(viewer.name)}</p><p>for attending</p><h3>${esc(state.course)}</h3><p>${courseDate()} · Online</p><p class="small muted">SAMPLE · NOT VALID FOR CNE CLAIMS</p></div><button onclick="window.print()">Print sample certificate</button></div>`}
-$('#main').innerHTML=(state.page==='overview'?'':progress())+h+`<footer>Sample data only. Refreshing clears your changes. No emails are sent.</footer>`;if(state.page==='participants')filterPeople('');bind();}
-function filterPeople(q){$('#peopleTable').innerHTML=table(['Name','Email','Payment'],state.people.map((p,i)=>({p,i})).filter(({p})=>(p.name+' '+p.email).toLowerCase().includes(q.toLowerCase())).map(({p,i})=>`<tr><td>${esc(p.name)}</td><td>${esc(p.email)}</td><td><button onclick="state.people[${i}].paid=!state.people[${i}].paid;filterPeople($('#search').value)">${p.paid?'Paid':'Awaiting payment'}</button></td></tr>`))}
-function csv(s){return '"'+String(s).replace(/"/g,'""')+'"'}
-function download(name,text){const u=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function parseCSV(text){let rows=[],row=[],value='',quoted=false;for(let i=0;i<text.length;i++){let c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){value+='"';i++}else quoted=!quoted}else if(c===','&&!quoted){row.push(value);value=''}else if(c==='\n'&&!quoted){row.push(value.replace(/\r$/,''));rows.push(row);row=[];value=''}else value+=c}if(quoted)throw Error('Unclosed quote');if(value||row.length){row.push(value.replace(/\r$/,''));rows.push(row)}return rows}
-async function importPeople(el){try{let rows=parseCSV(await el.files[0].text());let header=rows.shift().map(s=>s.trim().toLowerCase());let ni=header.indexOf('name'),ei=header.indexOf('email');if(ni<0||ei<0)throw Error('Use name,email headers');let count=0;rows.forEach(r=>{let name=(r[ni]||'').trim(),email=(r[ei]||'').trim();if(name&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&!state.people.some(p=>p.email.toLowerCase()===email.toLowerCase())){state.people.push({name,email,paid:false,minutes:0,evaluated:false,issued:false});count++}});render();toast(count+' demo participants imported')}catch(e){toast('Import failed: '+e.message)}}
-function sampleAttendance(){state.people.forEach((p,i)=>p.minutes=[120,105,65][i%3]);render();toast('Sample attendance loaded; review before issuing certificates')}
-function issue(i){if(confirm('Confirm that you have reviewed '+state.people[i].name+' and approve a demo certificate?')){state.people[i].issued=true;render();toast('Demo certificate issued; no email sent')}}
-function bind(){if($('#setup'))$('#setup').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);state.course=f.get('title');state.date=f.get('date');state.instructions=f.get('instructions');render();toast('Course changes saved for this session')};if($('#registration'))$('#registration').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);let email=f.get('email');if(state.people.some(p=>p.email.toLowerCase()===email.toLowerCase()))return toast('This email is already registered in the demo');state.people.push({name:f.get('name'),email,paid:false,minutes:0,evaluated:false,issued:false});state.previewEmail=email;state.registered=true;render()};if($('#eval'))$('#eval').onsubmit=e=>{e.preventDefault();state.responses.push(Object.fromEntries(new FormData(e.target)));state.evaluation=true;state.people.find(p=>p.email===state.previewEmail).evaluated=true;render()}}
-$('#addform').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),email=f.get('email');if(state.people.some(p=>p.email.toLowerCase()===email.toLowerCase()))return toast('This email is already registered');state.people.push({name:f.get('name'),email,paid:false,minutes:0,evaluated:false,issued:false});$('#add').close();e.target.reset();render();toast('Demo participant added')};window.onhashchange=()=>{let p=location.hash.slice(1);if([...pages.map(x=>x[0]),...participantPages].includes(p)&&p!==state.page)go(p)};go([...pages.map(x=>x[0]),...participantPages].includes(location.hash.slice(1))?location.hash.slice(1):'overview');
-</script><style media="print">header,aside,footer,button,.notice,.eyebrow{display:none!important}.layout{display:block}main{max-width:none}.card{break-inside:avoid}</style></html>
+function setup() {
+  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+}
+const upload = (label, kind) =>
+  `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
+function rosterRows() {
+  const filtered = course.people.filter((p) =>
+    normalize(p.name + " " + p.email).includes(normalize(rosterFilter)),
+  );
+  const rows = filtered.slice(rosterPage * size, (rosterPage + 1) * size);
+  return (
+    table(
+      ["Participant", "Payment"],
+      rows.map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td></tr>`,
+      ),
+      "No participants match this search.",
+    ) + pager(filtered.length, rosterPage, "roster")
+  );
+}
+function participants() {
+  return `<div class="bar"><h2>Course roster <span class="count">${course.people.length}</span></h2><div class="actions">${button("Add participant", "add")}${upload("Import roster CSV", "people")}${button("Export roster", "rosterExport")}</div></div><p class="muted small">Import name and email columns. Select a payment status to update it.</p><label>Search participants<input id="search" value="${esc(rosterFilter)}" placeholder="Name or email"></label><div id="rosterRows">${rosterRows()}</div>`;
+}
+function attendance() {
+  const people = course.people,
+    recorded = people.filter((p) => p.minutes !== null).length;
+  const latest = course.report
+    ? `<p class="small">Last import <b>${esc(course.report.file)}</b> · ${course.report.matched} roster records updated · ${course.report.skipped} report rows excluded · ${esc(new Date(course.report.at).toLocaleString("en-GB", { timeZone: "Asia/Hong_Kong" }))} HKT</p>`
+    : "";
+  const rows = people
+    .slice(reviewPage * size, (reviewPage + 1) * size)
+    .map(
+      (p) =>
+        `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<span class="sub">${esc(p.attendanceSource || "")}</span></td><td>${button("Edit minutes", "minutes", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
+    );
+  return `<section class="section"><div class="bar"><h2>Zoom attendance report</h2><div class="actions">${upload("Choose Zoom CSV", "zoom")}${button("Try a sample report", "sampleReport")}</div></div><p class="muted">Match emails against the roster. Review missing emails and overlapping or repeated connections before saving minutes.</p>${reportError ? `<p class="message" role="alert">${esc(reportError)}</p>` : ""}${latest}${report ? reportView() : ""}</section><section class="section"><div class="bar"><h2>Roster attendance</h2>${button("Export attendance", "attendanceExport")}</div>${summary(
+    [
+      [people.length, "Enrolled"],
+      [recorded, "Attendance recorded"],
+      [people.length - recorded, "Unrecorded"],
+    ],
+  )}${table(["Participant", "Attendance", "Review"], rows)}${pager(people.length, reviewPage, "review")}</section>`;
+}
+function reportView() {
+  const { matched, pending, skipped } = reconcile(
+      report.rows,
+      report.overrides,
+    ),
+    needs = matched.filter((m) => m.issue);
+  reportPage = Math.min(
+    reportPage,
+    Math.max(0, Math.ceil(pending.length / size) - 1),
+  );
+  matchPage = Math.min(
+    matchPage,
+    Math.max(0, Math.ceil(matched.length / size) - 1),
+  );
+  const options = `<datalist id="rosterEmails">${course.people.map((p) => `<option value="${esc(p.email)}">${esc(p.name)}</option>`).join("")}</datalist>`;
+  const pendingRows = pending
+    .slice(reportPage * size, (reportPage + 1) * size)
+    .map(
+      (r) =>
+        `<tr><td><b>${esc(r.name || "Unnamed attendee")}</b><span class="sub">${esc(r.email || "No email supplied")} · Entry ${r.row}</span></td><td>${esc(r.issue || rowEvidence(r))}</td><td><form data-assign="${r.row}" class="group"><input name="email" list="rosterEmails" aria-label="Roster email for entry ${r.row}" placeholder="Choose roster email" required><button>Match</button>${button("Exclude", "exclude", "linklike", `data-row="${r.row}"`)}</form></td></tr>`,
+    );
+  const roster = new Map(course.people.map((p) => [p.email, p]));
+  const matchedRows = matched
+    .slice(matchPage * size, (matchPage + 1) * size)
+    .map(
+      (m) =>
+        `<tr><td>${personCell(roster.get(m.email))}</td><td>${m.issue ? `<span class="message">Needs review</span><span class="sub">${esc(m.issue)}</span>` : `${m.minutes} min<span class="sub">${m.manual ? "Provider adjustment" : m.rows.length > 1 ? "Combined connection time" : "From report"}</span>`}${button("Review minutes", "override", "linklike", `data-email="${esc(m.email)}"`)}</td><td><details><summary>${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}</summary><ul class="reviewsource">${m.rows.map((r) => `<li>${esc(r.name || r.email)} · ${esc(rowEvidence(r))} ${button("Unmatch", "unmatch", "linklike", `data-row="${r.row}"`)}</li>`).join("")}</ul></details></td></tr>`,
+    );
+  const ready = matched.length && !pending.length && !needs.length;
+  return `<div class="card"><div class="bar"><h3>Review import · ${esc(report.file)}</h3>${button("Discard preview", "discard", "linklike")}</div>${summary(
+    [
+      [report.rows.length, "Report entries"],
+      [matched.length, "Participants matched"],
+      [pending.length + needs.length, "Items to review"],
+    ],
+  )}${options}${pending.length ? `<h3>Match or exclude attendees</h3><p class="small muted">Enter a roster email to assign a row. Exclude hosts or attendees who are outside this course.</p>${table(["Zoom attendee", "Reported attendance", "Roster match"], pendingRows)}${pager(pending.length, reportPage, "pending")}` : ""}<h3>Matched participants</h3>${table(["Participant", "Proposed minutes", "Zoom entries"], matchedRows, "No report entries are matched yet.")}${pager(matched.length, matchPage, "matched")}<p class="small">${skipped.length} entries excluded. ${skipped.length ? button("Restore excluded entries", "restore", "linklike") : ""}</p><p class="small muted">Applying the report replaces minutes for the matched participants. Other roster records keep their saved values. Timed reconnects count once during overlapping periods. Repeated duration-only entries need a provider decision.</p>${button("Apply attendance to roster", "apply", "primary", ready ? "" : "disabled")}</div>`;
+}
+function rowEvidence(r) {
+  if (r.start || r.end)
+    return `${r.start || "?"} – ${r.end || "?"}${r.minutes === null ? "" : ` (${r.minutes} min reported)`}`;
+  return r.minutes === null
+    ? "No usable duration"
+    : `${r.minutes} min reported`;
+}
+function evaluations() {
+  const ev = course.people.filter((p) => p.evaluated).length,
+    n = course.people.length;
+  return `${summary([
+    [ev, "Responses"],
+    [n - ev, "Awaiting response"],
+    [n ? Math.round((ev / n) * 100) + "%" : "0%", "Completion"],
+  ])}<div class="bar"><h2>Evaluation completion</h2><div class="actions">${button("Preview form", "preview")}${button("Export completion status", "evalExport")}</div></div><p class="muted small">The pilot provider still needs to confirm the questions and anonymity arrangements. Responses are linked to the participant record.</p>${table(
+    ["Participant", "Evaluation"],
+    course.people
+      .slice(reviewPage * size, (reviewPage + 1) * size)
+      .map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${p.evaluated ? "Completed" : "Awaiting response"}</td></tr>`,
+      ),
+  )}${pager(n, reviewPage, "review")}`;
+}
+function certificates() {
+  return `<div class="notice">The provider decides eligibility. Attendance and evaluation are shown separately. This workspace issues sample copies while the provider confirms the certificate template and CNE points.</div><h2>Review participants</h2>${table(
+    ["Participant", "Attendance", "Evaluation", "Sample certificate"],
+    course.people
+      .slice(reviewPage * size, (reviewPage + 1) * size)
+      .map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : `${p.minutes} min`}</td><td>${p.evaluated ? "Completed" : "Pending"}</td><td>${button(p.issued ? "View sample" : "Review & issue sample", p.issued ? "showCopy" : "issue", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
+      ),
+  )}${pager(course.people.length, reviewPage, "review")}`;
+}
+function participantScreen() {
+  const who = course.people.find((p) => p.email === viewer);
+  if (learnerToken && who && page === "register")
+    return `<section class="formcard"><h2>You're registered</h2><p>${esc(who.name)} · ${esc(who.email)}</p><p>Payment status · ${who.paid ? "Paid" : "Awaiting payment"}</p><div class="notice">${esc(course.instructions)}</div></section>`;
+  if (learnerToken && !who && page !== "register")
+    return `<p>Enrolment has closed. If you registered, open this link with the account that uses your registered email address.</p>`;
+  if (page === "register")
+    return `<form id="registration" class="formcard"><h2>Register for this course</h2><label>Full name for your certificate<input required maxlength="160" name="name" autocomplete="name"></label><label>Email address<input type="email" required maxlength="254" name="email" autocomplete="email" ${learnerToken ? `readonly value="${esc(viewer)}"` : ""}></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(course.instructions)}</div><button class="primary">Register</button></form>`;
+  if (page === "live")
+    return `<div class="public"><h2>The teaching session is live</h2>${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : "<p>The provider has not added a Zoom meeting link.</p>"}<p class="muted">The evaluation opens when the provider ends the session.</p></div>`;
+  if (!who)
+    return `<p class="empty">This course has no participant records to preview.</p>`;
+  if (page === "evaluation")
+    return who.evaluated
+      ? `<div class="card"><h2>Thank you for your feedback</h2><p>The evaluation for ${esc(who.name)} has been recorded.</p></div>`
+      : `<form id="evaluationForm" class="formcard"><h2>How was the course?</h2><p class="muted small">Draft questions · 1 strongly disagree, 5 strongly agree. Responses are linked to your registration.</p>${questions.map((q, i) => `<fieldset style="border:0;padding:12px 0"><legend>${q}</legend><div class="ratings">${[1, 2, 3, 4, 5].map((v) => `<label>${v}<input type="radio" name="q${i}" value="${v}" required></label>`).join("")}</div></fieldset>`).join("")}<label>What could be improved? (optional)<textarea name="feedback" maxlength="1000"></textarea></label><button class="primary">Submit feedback</button></form>`;
+  if (!who.issued)
+    return `<p>${esc(who.name)} · Awaiting provider approval.</p>`;
+  return `<div class="public"><section class="certificate"><div>HKNurseBase CNE · Sample provider</div><h2 class="cert-title">Certificate of Attendance</h2><p>This sample recognises</p><p class="name">${esc(who.name)}</p><p>for attending</p><h3>${esc(course.course)}</h3><p>${esc(dateLabel())} · Online</p><strong>Sample only · Invalid for CNE claims</strong></section><p>${button("Print sample certificate", "print")}</p></div>`;
+}
+function dialog(title, body, action, callback) {
+  $("#dialogtitle").textContent = title;
+  $("#dialogbody").innerHTML = body;
+  $("#dialogaction").textContent = action;
+  modalAction = callback;
+  delete $("#dialogform").dataset.courseId;
+  $("#dialog").showModal();
+}
+function exportCsv(filename, rows) {
+  const cell = (v) => {
+    let s = String(v ?? "");
+    if (/^\s*[=+@-]|^[\r\n\t]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const url = URL.createObjectURL(
+    new Blob(["\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function openReport(text, file) {
+  try {
+    const rows = readReport(text, course.people);
+    report = { file, rows, overrides: new Map() };
+    reportError = "";
+    reportPage = matchPage = 0;
+  } catch (e) {
+    report = null;
+    reportError = e.message;
+  }
+  render();
+}
+function reviewMinutes(email, preview) {
+  const p = course.people.find((p) => p.email === email);
+  const m = preview
+    ? reconcile(report.rows, report.overrides).matched.find(
+        (m) => m.email === email,
+      )
+    : null;
+  dialog(
+    "Review attendance minutes",
+    `<p>${personCell(p)}</p>${m ? `<ul>${m.rows.map((r) => `<li>${esc(rowEvidence(r))}</li>`).join("")}</ul>` : ""}<label>Reviewed minutes<input name="minutes" type="number" step="1" min="0" max="10080" value="${m?.minutes ?? (preview ? "" : (p.minutes ?? ""))}" required></label>`,
+    preview ? "Use reviewed minutes" : "Save minutes",
+    async (f) => {
+      const value = Number(f.get("minutes"));
+      if (preview) {
+        report.overrides.set(email, value);
+        render();
+        return true;
+      }
+      return save((c) => {
+        const row = c.people.find((x) => x.email === email);
+        row.minutes = value;
+        row.attendanceSource = "Provider adjustment";
+      }, "Attendance saved.");
+    },
+  );
+}
+async function importRoster(text) {
+  const rows = parseCsv(text),
+    header = (rows.shift() || []).map(normalize),
+    ni = header.indexOf("name"),
+    ei = header.indexOf("email");
+  if (ni < 0 || ei < 0)
+    throw Error("Include name and email columns in the roster CSV.");
+  const seen = new Set(course.people.map((p) => normalize(p.email))),
+    people = [];
+  let invalid = 0,
+    duplicates = 0;
+  for (const r of rows) {
+    const name = (r[ni] || "").trim(),
+      email = normalize(r[ei]);
+    if (!name || name.length > 160 || !emailOK(email)) {
+      invalid++;
+      continue;
+    }
+    if (seen.has(email)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(email);
+    people.push(newPerson(name, email));
+  }
+  if (course.people.length + people.length > 2000)
+    throw Error("This course supports up to 2,000 roster records.");
+  dialog(
+    "Review roster import",
+    `<p>${people.length} new participants · ${duplicates} duplicates · ${invalid} invalid rows.</p><p>New participants start as awaiting payment.</p>`,
+    people.length ? "Import participants" : "Close",
+    () =>
+      people.length
+        ? save((c) => c.people.push(...people), "Roster import saved.")
+        : true,
+  );
+}
+async function handleAction(el) {
+  const act = el.dataset.act,
+    email = el.dataset.email,
+    p = course?.people.find((p) => p.email === email);
+  if (act === "reload") {
+    location.reload();
+    return;
+  }
+  if (working || !course) return;
+  if (learnerToken && act !== "print") return;
+  switch (act) {
+    case "participantLink": {
+      if (!rev && !(await save(() => {}))) break;
+      setBusy(true);
+      try {
+        const { path } = await request("/api/links/" + courseId, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const url = new URL(path, location.origin).href;
+        dialog(
+          "Participant course link",
+          `<p>Learners with access to this private Site can use this link throughout the course. Each learner signs in with their registered email.</p><label>Course link<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          "Copy link",
+          async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              toast("Course link copied.");
+              return true;
+            } catch {
+              $("#participantURL").select();
+              toast("Copy the selected course link.");
+              return false;
+            }
+          },
+        );
+      } catch (e) {
+        toast(e.message);
+      } finally {
+        setBusy(false);
+      }
+      break;
+    }
+    case "go":
+      reviewPage = 0;
+      go(el.dataset.page);
+      break;
+    case "preview":
+      go(steps[course.stage].participant);
+      break;
+    case "advance": {
+      const stage = steps[course.stage];
+      dialog(
+        stage.next,
+        `<p>This moves the provider workspace and participant preview to <b>${steps[course.stage + 1].title}</b>. The current stage closes.</p>${report ? "<p>Your pending attendance import has not been applied.</p>" : ""}`,
+        "Confirm stage change",
+        () =>
+          save(
+            (c) => c.stage++,
+            "Course stage saved.",
+            () => {
+              report = null;
+              reviewPage = 0;
+              go("overview");
+            },
+          ),
+      );
+      break;
+    }
+    case "add":
+      dialog(
+        "Add participant",
+        '<label>Full name for certificate<input name="name" maxlength="160" required></label><label>Email address<input name="email" type="email" maxlength="254" required></label>',
+        "Add to roster",
+        (f) => addPerson(f, false),
+      );
+      break;
+    case "paid":
+      await save((c) => {
+        const person = c.people.find((p) => p.email === email);
+        person.paid = !person.paid;
+      }, "Payment status saved.");
+      break;
+    case "rosterExport":
+      exportCsv("participants.csv", [
+        ["name", "email", "payment"],
+        ...course.people.map((p) => [
+          p.name,
+          p.email,
+          p.paid ? "Paid" : "Awaiting payment",
+        ]),
+      ]);
+      break;
+    case "attendanceExport":
+      exportCsv("attendance.csv", [
+        ["name", "email", "minutes attended", "source"],
+        ...course.people.map((p) => [
+          p.name,
+          p.email,
+          p.minutes,
+          p.attendanceSource,
+        ]),
+      ]);
+      break;
+    case "evalExport":
+      exportCsv("evaluation-status.csv", [
+        ["name", "email", "evaluation completed"],
+        ...course.people.map((p) => [p.name, p.email, p.evaluated]),
+      ]);
+      break;
+    case "sampleReport":
+      openReport(
+        "Name (original name),User Email,Join Time,Leave Time,Duration (Minutes)\nAlex Chan,alex@example.test,2027-01-23 19:00:00,2027-01-23 19:50:00,50\nAlex Chan,alex@example.test,2027-01-23 19:45:00,2027-01-23 20:00:00,15\nJamie Wong,jamie@example.test,,,90\nS. Lee,,,,75",
+        "Sample Zoom report",
+      );
+      break;
+    case "discard":
+      report = null;
+      reportError = "";
+      render();
+      break;
+    case "exclude":
+    case "unmatch": {
+      const r = report.rows[+el.dataset.row - 1];
+      report.overrides.delete(r.target);
+      r.target = "";
+      r.skip = act === "exclude";
+      render();
+      break;
+    }
+    case "restore":
+      report.rows.forEach((r) => {
+        r.skip = false;
+      });
+      render();
+      break;
+    case "minutes":
+    case "override":
+      reviewMinutes(email, act === "override");
+      break;
+    case "apply": {
+      const { matched, pending, skipped } = reconcile(
+        report.rows,
+        report.overrides,
+      );
+      if (pending.length || !matched.length || matched.some((m) => m.issue))
+        break;
+      dialog(
+        "Apply attendance report",
+        `<p>Save attendance for ${matched.length} participants from <b>${esc(report.file)}</b>? ${skipped.length} report entries will be excluded.</p>`,
+        "Apply report",
+        () =>
+          save(
+            (c) => {
+              const byEmail = new Map(matched.map((m) => [m.email, m]));
+              for (const p of c.people) {
+                const m = byEmail.get(p.email);
+                if (m) {
+                  p.minutes = m.minutes;
+                  p.attendanceSource =
+                    (m.manual ? "Reviewed Zoom minutes" : "Zoom report") +
+                    ` · ${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}`;
+                }
+              }
+              c.report = {
+                file: report.file,
+                at: new Date().toISOString(),
+                matched: matched.length,
+                skipped: skipped.length,
+              };
+            },
+            "Attendance saved.",
+            () => {
+              report = null;
+              render();
+            },
+          ),
+      );
+      break;
+    }
+    case "issue":
+      dialog(
+        "Review sample certificate",
+        `<p>${personCell(p)}</p><p>Attendance · ${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<br>Evaluation · ${p.evaluated ? "Completed" : "Pending"}</p><p>Issuing makes the sample available in participant preview.</p>`,
+        "Approve sample copy",
+        () =>
+          save((c) => {
+            c.people.find((x) => x.email === email).issued = true;
+          }, "Sample certificate issued."),
+      );
+      break;
+    case "showCopy":
+      viewer = email;
+      go("certificate");
+      break;
+    case "print":
+      window.print();
+      break;
+    case "paginate": {
+      const n = Number(el.dataset.to);
+      switch (el.dataset.key) {
+        case "roster":
+          rosterPage = n;
+          break;
+        case "pending":
+          reportPage = n;
+          break;
+        case "matched":
+          matchPage = n;
+          break;
+        case "review":
+          reviewPage = n;
+          break;
+      }
+      render();
+      break;
+    }
+  }
+}
+function addPerson(f, participant) {
+  const name = String(f.get("name")).trim(),
+    email = normalize(f.get("email"));
+  if (!name || !emailOK(email)) {
+    toast("Enter a certificate name and valid email address.");
+    return false;
+  }
+  if (course.people.some((p) => normalize(p.email) === email)) {
+    toast("This email is already registered.");
+    return false;
+  }
+  if (course.people.length >= 2000) {
+    toast("This roster is full.");
+    return false;
+  }
+  return save(
+    (c) => {
+      const p = newPerson(name, email);
+      if (participant) p.category = f.get("category");
+      c.people.push(p);
+    },
+    participant
+      ? "Registration received. The provider will check your payment."
+      : "Participant added.",
+    () => {
+      if (participant) viewer = email;
+      render();
+      if (participant)
+        $("#registration").innerHTML =
+          `<h2>Registration received</h2><p>${esc(name)} has been added to the course roster. The provider will check your payment.</p><p>${esc(course.instructions)}</p>`;
+    },
+  );
+}
+$("#main").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-act]");
+  if (button) handleAction(button);
+});
+$("#nav").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) handleAction(b);
+});
+$("#main").addEventListener("input", (e) => {
+  if (e.target.id === "search") {
+    rosterFilter = e.target.value;
+    rosterPage = 0;
+    $("#rosterRows").innerHTML = rosterRows();
+  }
+});
+$("#main").addEventListener("change", async (e) => {
+  if (e.target.id === "viewer") {
+    viewer = e.target.value;
+    render();
+    return;
+  }
+  const kind = e.target.dataset.file,
+    file = e.target.files?.[0];
+  if (!kind || !file) return;
+  const epoch = courseEpoch;
+  try {
+    if (file.size > 8 * 1024 * 1024)
+      throw Error("Choose a CSV smaller than 8 MB.");
+    const data = await file.text();
+    if (epoch !== courseEpoch) return;
+    if (kind === "zoom") openReport(data, file.name);
+    else await importRoster(data);
+  } catch (err) {
+    if (kind === "zoom") {
+      reportError = err.message;
+      render();
+    } else toast(err.message);
+  } finally {
+    e.target.value = "";
+  }
+});
+$("#main").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (working) return;
+  const form = e.target,
+    f = new FormData(form);
+  if (learnerToken) {
+    if (form.id !== "registration" && form.id !== "evaluationForm") return;
+    await loadLearner({
+      ...Object.fromEntries(f),
+      action: form.id === "registration" ? "register" : "evaluate",
+    });
+    return;
+  }
+  if (form.dataset.assign) {
+    const r = report.rows[Number(form.dataset.assign) - 1],
+      p = course.people.find(
+        (x) => normalize(x.email) === normalize(f.get("email")),
+      );
+    if (!p) return toast("Choose an email from this course roster.");
+    r.target = p.email;
+    report.overrides.delete(p.email);
+    render();
+    return;
+  }
+  if (form.id === "setup") {
+    const title = String(f.get("course")).trim(),
+      zoom = String(f.get("zoom")).trim();
+    if (!title) return toast("Enter a course title.");
+    if (zoom) {
+      try {
+        const u = new URL(zoom);
+        if (
+          u.protocol !== "https:" ||
+          u.username ||
+          u.password ||
+          u.port ||
+          !/(^|\.)(zoom\.us|zoom\.com|zoomgov\.com)$/i.test(u.hostname)
+        )
+          throw Error();
+      } catch {
+        return toast("Enter an HTTPS meeting link on a Zoom domain.");
+      }
+    }
+    await save(
+      (c) =>
+        Object.assign(c, {
+          course: title,
+          date: f.get("date"),
+          duration: Number(f.get("duration")),
+          instructions: f.get("instructions"),
+          zoom,
+        }),
+      "Course details saved.",
+    );
+  } else if (form.id === "registration") await addPerson(f, true);
+  else if (form.id === "evaluationForm")
+    await save((c) => {
+      const p = c.people.find((p) => p.email === viewer);
+      p.evaluated = true;
+      p.response = Object.fromEntries(f);
+    }, "Evaluation saved.");
+});
+$("#dialogform").onsubmit = async (e) => {
+  e.preventDefault();
+  if (working) return;
+  const ok = await modalAction(new FormData(e.target));
+  if (ok && $("#dialog").open) $("#dialog").close();
+};
+$("#cancel").onclick = () => $("#dialog").close();
+$("#mode").onclick = () =>
+  go(view === "provider" ? steps[course.stage].participant : "overview");
+$("#courses").onchange = (e) => loadCourse(e.target.value);
+$("#newCourse").onclick = () =>
+  dialog(
+    "Create a course",
+    '<label>Course title<input name="title" maxlength="160" required autofocus></label><p class="muted small">The course starts in enrolment with an empty roster.</p>',
+    "Create course",
+    async (f) => {
+      const title = String(f.get("title")).trim();
+      if (!title) {
+        toast("Enter a course title.");
+        return false;
+      }
+      const id = ($("#dialogform").dataset.courseId ||= crypto.randomUUID()),
+        data = initialCourse(title);
+      setBusy(true);
+      try {
+        try {
+          await putCourse(id, 0, data);
+        } catch (e) {
+          const existing = await getCourse(id);
+          if (!existing || existing.course.course !== title) throw e;
+        }
+        catalog.push({ id, title });
+        await loadCourse(id, "setup");
+        return true;
+      } catch (e) {
+        toast(e.message);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+  );
+window.addEventListener("popstate", () => {
+  if (working || learnerToken) return;
+  const url = new URL(location.href),
+    id = url.searchParams.get("course") || "sample";
+  if (id !== courseId) loadCourse(id, location.hash.slice(1));
+  else if (course) go(location.hash.slice(1), false);
+});
+async function loadLearner(submission) {
+  setBusy(true);
+  try {
+    const data = await request(
+      "/api/join/" + encodeURIComponent(learnerToken),
+      submission
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(submission),
+          }
+        : {},
+    );
+    course = { ...data, people: data.person ? [data.person] : [] };
+    viewer = data.person?.email || data.email;
+    view = "participant";
+    page = steps[course.stage].participant;
+    $("#courseStatus").textContent = "Participant";
+    $("#main").innerHTML =
+      `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
+    $("#refreshCourse").onclick = () => loadLearner();
+  } catch (e) {
+    if (submission && $("#learnerError")) {
+      const box = $("#learnerError");
+      box.textContent = e.message;
+      box.hidden = false;
+      box.scrollIntoView({ block: "nearest" });
+    } else fail(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+async function start() {
+  if (learnerToken) {
+    document.body.classList.add("learner");
+    $("aside").hidden = true;
+    await loadLearner();
+    return;
+  }
+  try {
+    if (fileDemo) {
+      catalog = Object.keys(localStorage)
+        .filter((k) => k.startsWith("hknursebase.v4."))
+        .map((k) => ({
+          id: k.slice("hknursebase.v4.".length),
+          title: JSON.parse(localStorage.getItem(k)).course.course,
+        }));
+    } else catalog = await request("/api/courses");
+    const url = new URL(location.href);
+    await loadCourse(
+      url.searchParams.get("course") || "sample",
+      url.hash.slice(1),
+    );
+  } catch (e) {
+    fail(e.message);
+  }
+}
+start();
+
+    </script>
+  </body>
+</html>

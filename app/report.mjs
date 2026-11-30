@@ -1,0 +1,205 @@
+export function parseCsv(text) {
+  const rows = [];
+  let row = [],
+    field = "",
+    quoted = false,
+    closed = false;
+  text = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (ch === "," || ch === "\n" || ch === "\r") {
+      row.push(field);
+      field = "";
+      closed = false;
+      if (ch !== ",") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        if (row.some((c) => c.trim())) rows.push(row);
+        row = [];
+      }
+    } else if (!field && !closed && ch === '"') quoted = true;
+    else if (closed && !/\s/.test(ch))
+      throw Error("Unexpected text after a quoted CSV field.");
+    else field += ch;
+  }
+  if (quoted) throw Error("The CSV ends inside a quoted field.");
+  row.push(field);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+}
+
+const norm = (s) => (s || "").trim().toLowerCase();
+const aliases = {
+  name: [
+    "name",
+    "name (original name)",
+    "participant name",
+    "display name",
+    "user name",
+    "name (original name in zoom)",
+  ],
+  email: ["user email", "email", "email address", "participant email"],
+  duration: [
+    "duration (minutes)",
+    "duration (min)",
+    "total duration (minutes)",
+    "duration (mins)",
+    "minutes attended",
+    "duration",
+  ],
+  start: ["join time", "join date/time"],
+  end: ["leave time", "leave date/time"],
+};
+function columns(row) {
+  const names = row.map(norm);
+  return Object.fromEntries(
+    Object.entries(aliases).map(([k, labels]) => [
+      k,
+      names.findIndex((s) => labels.includes(s)),
+    ]),
+  );
+}
+
+// Resolve Zoom's US-style timestamp and ISO exports without using the browser's local timezone.
+function time(value) {
+  const v = value.trim();
+  if (
+    /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?$/i.test(
+      v,
+    )
+  ) {
+    const iso = v.replace(" ", "T");
+    return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(iso) ? iso : iso + "Z");
+  }
+  const m = v.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i,
+  );
+  if (!m) return NaN;
+  let [, month, day, year, hour, minute, second = "0", ampm] = m;
+  hour = Number(hour);
+  if (
+    hour > 23 ||
+    +minute > 59 ||
+    +second > 59 ||
+    (ampm && (hour < 1 || hour > 12))
+  )
+    return NaN;
+  if (ampm) hour = (hour % 12) + (ampm.toUpperCase() === "PM" ? 12 : 0);
+  const date = new Date(
+    Date.UTC(+year, +month - 1, +day, hour, +minute, +second),
+  );
+  return date.getUTCMonth() === +month - 1 && date.getUTCDate() === +day
+    ? date.getTime()
+    : NaN;
+}
+export function readReport(text, people) {
+  const rows = parseCsv(text);
+  const header = rows.findIndex((row) => {
+    const h = columns(row);
+    return (
+      (h.name >= 0 || h.email >= 0) &&
+      (h.duration >= 0 || (h.start >= 0 && h.end >= 0))
+    );
+  });
+  if (header < 0)
+    throw Error(
+      "Use a Zoom participant report with a name or email and either Duration (minutes) or Join Time and Leave Time.",
+    );
+  const h = columns(rows[header]),
+    records = rows.slice(header + 1);
+  if (!records.length || records.length > 30000)
+    throw Error("Use a report with 1 to 30,000 attendance rows.");
+  const byEmail = new Map(people.map((p) => [norm(p.email), p.email]));
+  return records.map((row, i) => {
+    const get = (k) => (row[h[k]] || "").trim();
+    const name = get("name"),
+      email = get("email"),
+      start = get("start"),
+      end = get("end"),
+      duration = get("duration");
+    const from = time(start),
+      to = time(end);
+    const interval =
+      Number.isFinite(from) &&
+      Number.isFinite(to) &&
+      to >= from &&
+      to - from <= 7 * 86400000
+        ? [from, to]
+        : null;
+    const minutes =
+      /^\d+(?:\.\d+)?$/.test(duration) && +duration <= 10080 ? +duration : null;
+    const issue =
+      !name && !email
+        ? "Missing name and email"
+        : (start || end) && !interval
+          ? "Check join and leave times"
+          : !interval && minutes === null
+            ? "Missing or invalid duration"
+            : "";
+    return {
+      row: i + 1,
+      name,
+      email,
+      start,
+      end,
+      interval,
+      minutes,
+      issue,
+      target: byEmail.get(norm(email)) || "",
+      skip: false,
+    };
+  });
+}
+export function reconcile(records, overrides = new Map()) {
+  const groups = new Map(),
+    pending = [],
+    skipped = [];
+  for (const r of records) {
+    if (r.skip) {
+      skipped.push(r);
+      continue;
+    }
+    if (!r.target) {
+      pending.push(r);
+      continue;
+    }
+    if (!groups.has(r.target)) groups.set(r.target, []);
+    groups.get(r.target).push(r);
+  }
+  const matched = [...groups].map(([email, rows]) => {
+    let issue = "",
+      minutes = null;
+    const override = overrides.get(email);
+    if (override !== undefined) minutes = override;
+    else if (rows.some((r) => r.issue))
+      issue = "Check the source rows and enter reviewed minutes";
+    else if (rows.every((r) => r.interval)) {
+      const intervals = rows.map((r) => r.interval).sort((a, b) => a[0] - b[0]);
+      let total = 0,
+        [start, end] = intervals[0];
+      for (const [from, to] of intervals.slice(1)) {
+        if (from > end) {
+          total += end - start;
+          start = from;
+        }
+        end = Math.max(end, to);
+      }
+      minutes = Math.round((total + end - start) / 60000);
+    } else if (rows.length === 1) minutes = Math.round(rows[0].minutes);
+    else issue = "Multiple entries without complete timestamps";
+    if (minutes !== null && minutes > 10080) {
+      minutes = null;
+      issue = "Check total attendance time";
+    }
+    return { email, rows, minutes, issue, manual: override !== undefined };
+  });
+  return { matched, pending, skipped };
+}

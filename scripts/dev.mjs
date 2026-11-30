@@ -1,0 +1,83 @@
+import http from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, mkdirSync } from "node:fs";
+import { build } from "./build.mjs";
+import { binding } from "./sqlite.mjs";
+await build();
+const { default: worker } = await import("../dist/server/index.js");
+mkdirSync(".sites-runtime", { recursive: true });
+const local = new DatabaseSync(".sites-runtime/courses.sqlite");
+// Version 4 preview databases predate migration tracking.
+local.exec(
+  "CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY)",
+);
+const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8"));
+for (const { tag } of journal.entries) {
+  if (local.prepare("SELECT 1 FROM local_migrations WHERE name=?").get(tag))
+    continue;
+  local.exec("BEGIN");
+  try {
+    const existingV4 =
+      tag === "0000_courses" &&
+      local
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='courses'",
+        )
+        .get();
+    if (!existingV4)
+      local.exec(readFileSync("drizzle/" + tag + ".sql", "utf8"));
+    local.prepare("INSERT INTO local_migrations VALUES (?)").run(tag);
+    local.exec("COMMIT");
+  } catch (e) {
+    local.exec("ROLLBACK");
+    throw e;
+  }
+}
+const db = binding(local);
+const option = (k, v) => {
+  const i = process.argv.indexOf(k);
+  return i < 0 ? v : process.argv[i + 1];
+};
+const host = option("--host", "127.0.0.1"),
+  port = Number(option("--port", "4173"));
+http
+  .createServer(async (req, res) => {
+    try {
+      const parts = [];
+      for await (const part of req) parts.push(part);
+      const headers = new Headers();
+      for (const [key, val] of Object.entries(req.headers))
+        if (val) headers.set(key, Array.isArray(val) ? val.join(", ") : val);
+      const base = "http://" + req.headers.host;
+      // The preview proxy can rewrite Host. Verify its public origin before adapting to loopback.
+      const origin = headers.get("origin");
+      if (
+        origin &&
+        (origin === base ||
+          new URL(origin).host === headers.get("x-forwarded-host") ||
+          headers.get("sec-fetch-site") === "same-origin")
+      )
+        headers.set("origin", base);
+      headers.set("oai-authenticated-user-id", "local-provider");
+      headers.set(
+        "oai-authenticated-user-email",
+        "local-provider@example.test",
+      );
+      const response = await worker.fetch(
+        new Request(base + req.url, {
+          method: req.method,
+          headers,
+          ...(parts.length ? { body: Buffer.concat(parts) } : {}),
+        }),
+        { DB: db },
+      );
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch {
+      res.writeHead(500);
+      res.end("Preview request failed");
+    }
+  })
+  .listen(port, host, () =>
+    console.log("Course workspace preview listening on port", port),
+  );

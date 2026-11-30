@@ -1,0 +1,1106 @@
+import { parseCsv, readReport, reconcile } from "./report.mjs";
+const learnerToken = location.pathname.startsWith("/join/")
+  ? location.pathname.slice("/join/".length)
+  : "";
+const $ = (selector) => document.querySelector(selector);
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const normalize = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase();
+const emailOK = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 254;
+const steps = [
+  {
+    title: "Enrolment",
+    tools: ["setup", "participants"],
+    participant: "register",
+    next: "Close enrolment & start session",
+  },
+  {
+    title: "Live session",
+    tools: [],
+    participant: "live",
+    next: "End session & open evaluation",
+  },
+  {
+    title: "Attendance & evaluation",
+    tools: ["attendance", "evaluations"],
+    participant: "evaluation",
+    next: "Close review & prepare certificates",
+  },
+  {
+    title: "Certificates",
+    tools: ["certificates"],
+    participant: "certificate",
+  },
+];
+const names = {
+  overview: "Overview",
+  setup: "Course setup",
+  participants: "Participants",
+  attendance: "Attendance",
+  evaluations: "Evaluations",
+  certificates: "Certificates",
+};
+const questions = [
+  "The course met its stated learning objectives.",
+  "The content was relevant to my practice.",
+  "The presentation was clear.",
+  "Overall, I was satisfied with the course.",
+];
+const newPerson = (name, email, paid = false) => ({
+  name,
+  email,
+  paid,
+  minutes: null,
+  evaluated: false,
+  issued: false,
+});
+const sampleTitle = "Clinical Update: Wound Care";
+function initialCourse(title = sampleTitle, sample = false) {
+  const date = sample
+    ? "2027-01-23T19:00"
+    : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
+  return {
+    course: title,
+    date,
+    duration: 120,
+    stage: 0,
+    zoom: "",
+    instructions:
+      "Pay the course provider directly. They will confirm payment on your registration.",
+    people: sample
+      ? [
+          newPerson("Alex Chan", "alex@example.test", true),
+          newPerson("Jamie Wong", "jamie@example.test"),
+          newPerson("Sam Lee", "sam@example.test", true),
+        ]
+      : [],
+    report: null,
+  };
+}
+let course,
+  courseId,
+  rev = 0,
+  catalog = [],
+  page = "overview",
+  view = "provider",
+  viewer = "",
+  working = false,
+  report = null,
+  reportError = "",
+  courseEpoch = 0,
+  modalAction;
+let rosterFilter = "",
+  rosterPage = 0,
+  reportPage = 0,
+  matchPage = 0,
+  reviewPage = 0;
+const size = 30,
+  fileDemo = location.protocol === "file:";
+const button = (text, act, cls = "", extra = "") =>
+  `<button type="button" data-act="${act}" class="${cls}" ${extra}>${esc(text)}</button>`;
+const pageButton = (p) =>
+  button(names[p], "go", page === p ? "active" : "", `data-page="${p}"`);
+const table = (heads, rows, empty = "No participants yet.") =>
+  rows.length
+    ? `<div class="tablewrap"><table><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : `<p class="empty">${esc(empty)}</p>`;
+const personCell = (p) =>
+  `<span class="rowname">${esc(p.name)}</span><span class="sub">${esc(p.email)}</span>`;
+const summary = (items) =>
+  `<div class="summarygrid">${items.map(([n, s]) => `<div><b>${n}</b><span>${s}</span></div>`).join("")}</div>`;
+function pager(count, at, key) {
+  return count <= size
+    ? ""
+    : `<div class="pagebar">${button("Previous", "paginate", "", `data-key="${key}" data-to="${at - 1}" ${at === 0 ? "disabled" : ""}`)}<span>${at * size + 1}–${Math.min(count, (at + 1) * size)} of ${count}</span>${button("Next", "paginate", "", `data-key="${key}" data-to="${at + 1}" ${(at + 1) * size >= count ? "disabled" : ""}`)}</div>`;
+}
+function dateLabel() {
+  return (
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Hong_Kong",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(course.date + "+08:00")) + " HKT"
+  );
+}
+function toast(message) {
+  $("#toast").textContent = message;
+  $("#toast").style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => ($("#toast").style.display = "none"), 4500);
+}
+function setBusy(on) {
+  working = on;
+  for (const el of [$("#main"), $("aside"), $(".headerinfo"), $("#dialogform")])
+    el.inert = on;
+  $("#main").setAttribute("aria-busy", String(on));
+}
+async function request(path, options = {}) {
+  const res = await fetch(path, { ...options, cache: "no-store" });
+  let value;
+  try {
+    value = await res.json();
+  } catch {
+    throw Error(
+      "The workspace could not reach course storage. Reload to reconnect.",
+    );
+  }
+  if (!res.ok) {
+    const e = Error(value.error || "The course could not be saved.");
+    e.status = res.status;
+    throw e;
+  }
+  return value;
+}
+async function getCourse(id) {
+  if (fileDemo)
+    return JSON.parse(localStorage.getItem("hknursebase.v4." + id) || "null");
+  try {
+    return await request("/api/courses/" + id);
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+async function putCourse(id, revision, data) {
+  if (!fileDemo)
+    return request("/api/courses/" + id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision, course: data }),
+    });
+  const prior = await getCourse(id);
+  if ((prior?.revision || 0) !== revision)
+    throw Error("Course changed. Reload the latest version.");
+  const saved = { revision: revision + 1, course: data };
+  localStorage.setItem("hknursebase.v4." + id, JSON.stringify(saved));
+  return saved;
+}
+function listOptions() {
+  if (!catalog.some((k) => k.id === "sample"))
+    catalog.unshift({ id: "sample", title: sampleTitle });
+  $("#courses").innerHTML = catalog
+    .map(
+      (x) =>
+        `<option value="${esc(x.id)}" ${x.id === courseId ? "selected" : ""}>${esc(x.title)}${x.id === "sample" ? " (sample)" : ""}</option>`,
+    )
+    .join("");
+  $("#courses").disabled = false;
+  $("#newCourse").disabled = false;
+}
+function fail(message) {
+  $("#main").innerHTML =
+    `<section class="fail"><h1>Course workspace unavailable</h1><p>${esc(message)}</p>${button("Reload workspace", "reload")}</section>`;
+  $("#main").setAttribute("aria-busy", "false");
+}
+async function loadCourse(id, hash = "overview") {
+  const epoch = ++courseEpoch;
+  setBusy(true);
+  try {
+    const saved = await getCourse(id);
+    if (epoch !== courseEpoch) return;
+    if (!saved && id !== "sample")
+      throw Error("This course could not be found in your workspace.");
+    courseId = id;
+    course = saved?.course || initialCourse(sampleTitle, true);
+    rev = saved?.revision || 0;
+    report = null;
+    reportError = "";
+    viewer = course.people[0]?.email || "";
+    rosterFilter = "";
+    rosterPage = matchPage = reviewPage = reportPage = 0;
+    listOptions();
+    go(hash, false);
+    $("#mode").hidden = false;
+  } catch (e) {
+    fail(e.message);
+  } finally {
+    if (epoch === courseEpoch) setBusy(false);
+  }
+}
+async function save(change, message, after) {
+  if (working) return false;
+  setBusy(true);
+  $("#courseStatus").textContent = "Saving…";
+  const next = structuredClone(course);
+  const base = rev;
+  let ok = false;
+  try {
+    change(next);
+    const result = await putCourse(courseId, base, next);
+    course = next;
+    rev = result.revision;
+    ok = true;
+  } catch (e) {
+    // If a reply was lost, verify the stored edit before allowing a retry.
+    try {
+      const latest = await getCourse(courseId);
+      if (
+        latest &&
+        latest.revision === base + 1 &&
+        JSON.stringify(latest.course) === JSON.stringify(next)
+      ) {
+        course = latest.course;
+        rev = latest.revision;
+        ok = true;
+      }
+    } catch {}
+    if (!ok) {
+      $("#courseStatus").textContent = "Changes unsaved";
+      const alert = $("#saveError");
+      if (alert) {
+        alert.hidden = false;
+        alert.innerHTML = `${esc(e.message)} ${button("Reload saved course", "reload", "linklike")}`;
+      }
+      toast(e.message);
+    }
+  } finally {
+    setBusy(false);
+  }
+  if (ok) {
+    const item = catalog.find((k) => k.id === courseId);
+    if (item) item.title = course.course;
+    listOptions();
+    if (after) after();
+    else render();
+    if (message) toast(message);
+  }
+  return ok;
+}
+function go(target, setUrl = true) {
+  const stage = steps[course.stage];
+  view = steps.some((s) => s.participant === target)
+    ? "participant"
+    : "provider";
+  page =
+    view === "participant"
+      ? stage.participant
+      : stage.tools.includes(target)
+        ? target
+        : "overview";
+  const url = new URL(location.href);
+  url.searchParams.set("course", courseId);
+  url.hash = page;
+  if (!fileDemo && location.href !== url.href) {
+    if (setUrl) history.pushState({}, "", url);
+    else history.replaceState({}, "", url);
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+function timeline() {
+  return `<ol class="timeline" aria-label="Course progress">${steps
+    .map((s, i) => {
+      const status =
+        i < course.stage
+          ? "Complete"
+          : i === course.stage
+            ? "Current"
+            : "Upcoming";
+      return `<li class="${status.toLowerCase()}" ${i === course.stage ? 'aria-current="step"' : ""}><small>${status}</small>${s.title}</li>`;
+    })
+    .join("")}</ol>`;
+}
+function render() {
+  const stage = steps[course.stage],
+    participant = view === "participant";
+  $("#mode").textContent = participant
+    ? "Back to provider"
+    : "Participant preview";
+  $("#navtitle").textContent = participant
+    ? "Participant preview"
+    : "Course administration";
+  $("#nav").innerHTML = participant
+    ? `<button class="active" aria-current="page">${stage.title}</button>`
+    : ["overview", ...stage.tools].map(pageButton).join("");
+  $("#courseStatus").textContent = fileDemo
+    ? "Offline copy · this browser"
+    : rev
+      ? "Saved to workspace"
+      : courseId === "sample"
+        ? "Sample course"
+        : "";
+  const titles = {
+    register: "Course registration",
+    live: "Join the live session",
+    evaluation: "Course evaluation",
+    certificate: "Your course certificate",
+  };
+  const header = `<header class="head"><div>${page !== "overview" ? `<div class="context">${esc(course.course)}</div>` : ""}<h1>${esc(page === "overview" ? course.course : names[page] || titles[page])}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div></header>`;
+  const selectViewer =
+    participant && page !== "register" && course.people.length
+      ? `<div class="tokenrow"><label>Preview as <select id="viewer">${course.people.map((p) => `<option ${p.email === viewer ? "selected" : ""} value="${esc(p.email)}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</select></label></div>`
+      : "";
+  const sections = {
+    overview,
+    setup,
+    participants,
+    attendance,
+    evaluations,
+    certificates,
+    register: participantScreen,
+    live: participantScreen,
+    evaluation: participantScreen,
+    certificate: participantScreen,
+  };
+  $("#main").innerHTML =
+    header +
+    '<div id="saveError" class="message" role="alert" hidden></div>' +
+    timeline() +
+    selectViewer +
+    sections[page]() +
+    `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes stay in this browser. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
+}
+function overview() {
+  const s = course.stage,
+    stage = steps[s],
+    n = course.people.length,
+    paid = course.people.filter((p) => p.paid).length,
+    ev = course.people.filter((p) => p.evaluated).length,
+    recorded = course.people.filter((p) => p.minutes !== null).length,
+    issued = course.people.filter((p) => p.issued).length;
+  const subtitles = [
+    "Set up joining and payment details, then review the course roster.",
+    "Use the meeting link in participant preview to check how learners join.",
+    "Review the Zoom report while participants complete the course evaluation.",
+    "Review each participant’s attendance and feedback status before issuing a sample certificate.",
+  ];
+  let h = `<section class="stagework"><h2>${stage.title}</h2><p class="muted">${subtitles[s]}</p>${summary(
+    s < 2
+      ? [
+          [n, "Enrolled"],
+          [paid, "Paid"],
+          [n - paid, "Awaiting payment"],
+        ]
+      : [
+          [n, "Enrolled"],
+          [recorded, "Attendance recorded"],
+          s === 3
+            ? [issued, "Sample certificates issued"]
+            : [ev, "Evaluations received"],
+        ],
+  )}<div class="actions">${stage.tools.map(pageButton).join("")}${!fileDemo ? button("Get participant link", "participantLink") : ""}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
+  if (!s)
+    h += `<section class="section"><h2>Enrolment roster</h2>${table(
+      ["Participant", "Payment"],
+      course.people
+        .slice(0, 8)
+        .map(
+          (p) =>
+            `<tr><td>${personCell(p)}</td><td>${p.paid ? "Paid" : "Awaiting payment"}</td></tr>`,
+        ),
+    )}</section>`;
+  if (stage.next)
+    h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
+  return h;
+}
+function setup() {
+  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+}
+const upload = (label, kind) =>
+  `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
+function rosterRows() {
+  const filtered = course.people.filter((p) =>
+    normalize(p.name + " " + p.email).includes(normalize(rosterFilter)),
+  );
+  const rows = filtered.slice(rosterPage * size, (rosterPage + 1) * size);
+  return (
+    table(
+      ["Participant", "Payment"],
+      rows.map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td></tr>`,
+      ),
+      "No participants match this search.",
+    ) + pager(filtered.length, rosterPage, "roster")
+  );
+}
+function participants() {
+  return `<div class="bar"><h2>Course roster <span class="count">${course.people.length}</span></h2><div class="actions">${button("Add participant", "add")}${upload("Import roster CSV", "people")}${button("Export roster", "rosterExport")}</div></div><p class="muted small">Import name and email columns. Select a payment status to update it.</p><label>Search participants<input id="search" value="${esc(rosterFilter)}" placeholder="Name or email"></label><div id="rosterRows">${rosterRows()}</div>`;
+}
+function attendance() {
+  const people = course.people,
+    recorded = people.filter((p) => p.minutes !== null).length;
+  const latest = course.report
+    ? `<p class="small">Last import <b>${esc(course.report.file)}</b> · ${course.report.matched} roster records updated · ${course.report.skipped} report rows excluded · ${esc(new Date(course.report.at).toLocaleString("en-GB", { timeZone: "Asia/Hong_Kong" }))} HKT</p>`
+    : "";
+  const rows = people
+    .slice(reviewPage * size, (reviewPage + 1) * size)
+    .map(
+      (p) =>
+        `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<span class="sub">${esc(p.attendanceSource || "")}</span></td><td>${button("Edit minutes", "minutes", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
+    );
+  return `<section class="section"><div class="bar"><h2>Zoom attendance report</h2><div class="actions">${upload("Choose Zoom CSV", "zoom")}${button("Try a sample report", "sampleReport")}</div></div><p class="muted">Match emails against the roster. Review missing emails and overlapping or repeated connections before saving minutes.</p>${reportError ? `<p class="message" role="alert">${esc(reportError)}</p>` : ""}${latest}${report ? reportView() : ""}</section><section class="section"><div class="bar"><h2>Roster attendance</h2>${button("Export attendance", "attendanceExport")}</div>${summary(
+    [
+      [people.length, "Enrolled"],
+      [recorded, "Attendance recorded"],
+      [people.length - recorded, "Unrecorded"],
+    ],
+  )}${table(["Participant", "Attendance", "Review"], rows)}${pager(people.length, reviewPage, "review")}</section>`;
+}
+function reportView() {
+  const { matched, pending, skipped } = reconcile(
+      report.rows,
+      report.overrides,
+    ),
+    needs = matched.filter((m) => m.issue);
+  reportPage = Math.min(
+    reportPage,
+    Math.max(0, Math.ceil(pending.length / size) - 1),
+  );
+  matchPage = Math.min(
+    matchPage,
+    Math.max(0, Math.ceil(matched.length / size) - 1),
+  );
+  const options = `<datalist id="rosterEmails">${course.people.map((p) => `<option value="${esc(p.email)}">${esc(p.name)}</option>`).join("")}</datalist>`;
+  const pendingRows = pending
+    .slice(reportPage * size, (reportPage + 1) * size)
+    .map(
+      (r) =>
+        `<tr><td><b>${esc(r.name || "Unnamed attendee")}</b><span class="sub">${esc(r.email || "No email supplied")} · Entry ${r.row}</span></td><td>${esc(r.issue || rowEvidence(r))}</td><td><form data-assign="${r.row}" class="group"><input name="email" list="rosterEmails" aria-label="Roster email for entry ${r.row}" placeholder="Choose roster email" required><button>Match</button>${button("Exclude", "exclude", "linklike", `data-row="${r.row}"`)}</form></td></tr>`,
+    );
+  const roster = new Map(course.people.map((p) => [p.email, p]));
+  const matchedRows = matched
+    .slice(matchPage * size, (matchPage + 1) * size)
+    .map(
+      (m) =>
+        `<tr><td>${personCell(roster.get(m.email))}</td><td>${m.issue ? `<span class="message">Needs review</span><span class="sub">${esc(m.issue)}</span>` : `${m.minutes} min<span class="sub">${m.manual ? "Provider adjustment" : m.rows.length > 1 ? "Combined connection time" : "From report"}</span>`}${button("Review minutes", "override", "linklike", `data-email="${esc(m.email)}"`)}</td><td><details><summary>${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}</summary><ul class="reviewsource">${m.rows.map((r) => `<li>${esc(r.name || r.email)} · ${esc(rowEvidence(r))} ${button("Unmatch", "unmatch", "linklike", `data-row="${r.row}"`)}</li>`).join("")}</ul></details></td></tr>`,
+    );
+  const ready = matched.length && !pending.length && !needs.length;
+  return `<div class="card"><div class="bar"><h3>Review import · ${esc(report.file)}</h3>${button("Discard preview", "discard", "linklike")}</div>${summary(
+    [
+      [report.rows.length, "Report entries"],
+      [matched.length, "Participants matched"],
+      [pending.length + needs.length, "Items to review"],
+    ],
+  )}${options}${pending.length ? `<h3>Match or exclude attendees</h3><p class="small muted">Enter a roster email to assign a row. Exclude hosts or attendees who are outside this course.</p>${table(["Zoom attendee", "Reported attendance", "Roster match"], pendingRows)}${pager(pending.length, reportPage, "pending")}` : ""}<h3>Matched participants</h3>${table(["Participant", "Proposed minutes", "Zoom entries"], matchedRows, "No report entries are matched yet.")}${pager(matched.length, matchPage, "matched")}<p class="small">${skipped.length} entries excluded. ${skipped.length ? button("Restore excluded entries", "restore", "linklike") : ""}</p><p class="small muted">Applying the report replaces minutes for the matched participants. Other roster records keep their saved values. Timed reconnects count once during overlapping periods. Repeated duration-only entries need a provider decision.</p>${button("Apply attendance to roster", "apply", "primary", ready ? "" : "disabled")}</div>`;
+}
+function rowEvidence(r) {
+  if (r.start || r.end)
+    return `${r.start || "?"} – ${r.end || "?"}${r.minutes === null ? "" : ` (${r.minutes} min reported)`}`;
+  return r.minutes === null
+    ? "No usable duration"
+    : `${r.minutes} min reported`;
+}
+function evaluations() {
+  const ev = course.people.filter((p) => p.evaluated).length,
+    n = course.people.length;
+  return `${summary([
+    [ev, "Responses"],
+    [n - ev, "Awaiting response"],
+    [n ? Math.round((ev / n) * 100) + "%" : "0%", "Completion"],
+  ])}<div class="bar"><h2>Evaluation completion</h2><div class="actions">${button("Preview form", "preview")}${button("Export completion status", "evalExport")}</div></div><p class="muted small">The pilot provider still needs to confirm the questions and anonymity arrangements. Responses are linked to the participant record.</p>${table(
+    ["Participant", "Evaluation"],
+    course.people
+      .slice(reviewPage * size, (reviewPage + 1) * size)
+      .map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${p.evaluated ? "Completed" : "Awaiting response"}</td></tr>`,
+      ),
+  )}${pager(n, reviewPage, "review")}`;
+}
+function certificates() {
+  return `<div class="notice">The provider decides eligibility. Attendance and evaluation are shown separately. This workspace issues sample copies while the provider confirms the certificate template and CNE points.</div><h2>Review participants</h2>${table(
+    ["Participant", "Attendance", "Evaluation", "Sample certificate"],
+    course.people
+      .slice(reviewPage * size, (reviewPage + 1) * size)
+      .map(
+        (p) =>
+          `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : `${p.minutes} min`}</td><td>${p.evaluated ? "Completed" : "Pending"}</td><td>${button(p.issued ? "View sample" : "Review & issue sample", p.issued ? "showCopy" : "issue", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
+      ),
+  )}${pager(course.people.length, reviewPage, "review")}`;
+}
+function participantScreen() {
+  const who = course.people.find((p) => p.email === viewer);
+  if (learnerToken && who && page === "register")
+    return `<section class="formcard"><h2>You're registered</h2><p>${esc(who.name)} · ${esc(who.email)}</p><p>Payment status · ${who.paid ? "Paid" : "Awaiting payment"}</p><div class="notice">${esc(course.instructions)}</div></section>`;
+  if (learnerToken && !who && page !== "register")
+    return `<p>Enrolment has closed. If you registered, open this link with the account that uses your registered email address.</p>`;
+  if (page === "register")
+    return `<form id="registration" class="formcard"><h2>Register for this course</h2><label>Full name for your certificate<input required maxlength="160" name="name" autocomplete="name"></label><label>Email address<input type="email" required maxlength="254" name="email" autocomplete="email" ${learnerToken ? `readonly value="${esc(viewer)}"` : ""}></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(course.instructions)}</div><button class="primary">Register</button></form>`;
+  if (page === "live")
+    return `<div class="public"><h2>The teaching session is live</h2>${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : "<p>The provider has not added a Zoom meeting link.</p>"}<p class="muted">The evaluation opens when the provider ends the session.</p></div>`;
+  if (!who)
+    return `<p class="empty">This course has no participant records to preview.</p>`;
+  if (page === "evaluation")
+    return who.evaluated
+      ? `<div class="card"><h2>Thank you for your feedback</h2><p>The evaluation for ${esc(who.name)} has been recorded.</p></div>`
+      : `<form id="evaluationForm" class="formcard"><h2>How was the course?</h2><p class="muted small">Draft questions · 1 strongly disagree, 5 strongly agree. Responses are linked to your registration.</p>${questions.map((q, i) => `<fieldset style="border:0;padding:12px 0"><legend>${q}</legend><div class="ratings">${[1, 2, 3, 4, 5].map((v) => `<label>${v}<input type="radio" name="q${i}" value="${v}" required></label>`).join("")}</div></fieldset>`).join("")}<label>What could be improved? (optional)<textarea name="feedback" maxlength="1000"></textarea></label><button class="primary">Submit feedback</button></form>`;
+  if (!who.issued)
+    return `<p>${esc(who.name)} · Awaiting provider approval.</p>`;
+  return `<div class="public"><section class="certificate"><div>HKNurseBase CNE · Sample provider</div><h2 class="cert-title">Certificate of Attendance</h2><p>This sample recognises</p><p class="name">${esc(who.name)}</p><p>for attending</p><h3>${esc(course.course)}</h3><p>${esc(dateLabel())} · Online</p><strong>Sample only · Invalid for CNE claims</strong></section><p>${button("Print sample certificate", "print")}</p></div>`;
+}
+function dialog(title, body, action, callback) {
+  $("#dialogtitle").textContent = title;
+  $("#dialogbody").innerHTML = body;
+  $("#dialogaction").textContent = action;
+  modalAction = callback;
+  delete $("#dialogform").dataset.courseId;
+  $("#dialog").showModal();
+}
+function exportCsv(filename, rows) {
+  const cell = (v) => {
+    let s = String(v ?? "");
+    if (/^\s*[=+@-]|^[\r\n\t]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const url = URL.createObjectURL(
+    new Blob(["\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function openReport(text, file) {
+  try {
+    const rows = readReport(text, course.people);
+    report = { file, rows, overrides: new Map() };
+    reportError = "";
+    reportPage = matchPage = 0;
+  } catch (e) {
+    report = null;
+    reportError = e.message;
+  }
+  render();
+}
+function reviewMinutes(email, preview) {
+  const p = course.people.find((p) => p.email === email);
+  const m = preview
+    ? reconcile(report.rows, report.overrides).matched.find(
+        (m) => m.email === email,
+      )
+    : null;
+  dialog(
+    "Review attendance minutes",
+    `<p>${personCell(p)}</p>${m ? `<ul>${m.rows.map((r) => `<li>${esc(rowEvidence(r))}</li>`).join("")}</ul>` : ""}<label>Reviewed minutes<input name="minutes" type="number" step="1" min="0" max="10080" value="${m?.minutes ?? (preview ? "" : (p.minutes ?? ""))}" required></label>`,
+    preview ? "Use reviewed minutes" : "Save minutes",
+    async (f) => {
+      const value = Number(f.get("minutes"));
+      if (preview) {
+        report.overrides.set(email, value);
+        render();
+        return true;
+      }
+      return save((c) => {
+        const row = c.people.find((x) => x.email === email);
+        row.minutes = value;
+        row.attendanceSource = "Provider adjustment";
+      }, "Attendance saved.");
+    },
+  );
+}
+async function importRoster(text) {
+  const rows = parseCsv(text),
+    header = (rows.shift() || []).map(normalize),
+    ni = header.indexOf("name"),
+    ei = header.indexOf("email");
+  if (ni < 0 || ei < 0)
+    throw Error("Include name and email columns in the roster CSV.");
+  const seen = new Set(course.people.map((p) => normalize(p.email))),
+    people = [];
+  let invalid = 0,
+    duplicates = 0;
+  for (const r of rows) {
+    const name = (r[ni] || "").trim(),
+      email = normalize(r[ei]);
+    if (!name || name.length > 160 || !emailOK(email)) {
+      invalid++;
+      continue;
+    }
+    if (seen.has(email)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(email);
+    people.push(newPerson(name, email));
+  }
+  if (course.people.length + people.length > 2000)
+    throw Error("This course supports up to 2,000 roster records.");
+  dialog(
+    "Review roster import",
+    `<p>${people.length} new participants · ${duplicates} duplicates · ${invalid} invalid rows.</p><p>New participants start as awaiting payment.</p>`,
+    people.length ? "Import participants" : "Close",
+    () =>
+      people.length
+        ? save((c) => c.people.push(...people), "Roster import saved.")
+        : true,
+  );
+}
+async function handleAction(el) {
+  const act = el.dataset.act,
+    email = el.dataset.email,
+    p = course?.people.find((p) => p.email === email);
+  if (act === "reload") {
+    location.reload();
+    return;
+  }
+  if (working || !course) return;
+  if (learnerToken && act !== "print") return;
+  switch (act) {
+    case "participantLink": {
+      if (!rev && !(await save(() => {}))) break;
+      setBusy(true);
+      try {
+        const { path } = await request("/api/links/" + courseId, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const url = new URL(path, location.origin).href;
+        dialog(
+          "Participant course link",
+          `<p>Learners with access to this private Site can use this link throughout the course. Each learner signs in with their registered email.</p><label>Course link<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          "Copy link",
+          async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              toast("Course link copied.");
+              return true;
+            } catch {
+              $("#participantURL").select();
+              toast("Copy the selected course link.");
+              return false;
+            }
+          },
+        );
+      } catch (e) {
+        toast(e.message);
+      } finally {
+        setBusy(false);
+      }
+      break;
+    }
+    case "go":
+      reviewPage = 0;
+      go(el.dataset.page);
+      break;
+    case "preview":
+      go(steps[course.stage].participant);
+      break;
+    case "advance": {
+      const stage = steps[course.stage];
+      dialog(
+        stage.next,
+        `<p>This moves the provider workspace and participant preview to <b>${steps[course.stage + 1].title}</b>. The current stage closes.</p>${report ? "<p>Your pending attendance import has not been applied.</p>" : ""}`,
+        "Confirm stage change",
+        () =>
+          save(
+            (c) => c.stage++,
+            "Course stage saved.",
+            () => {
+              report = null;
+              reviewPage = 0;
+              go("overview");
+            },
+          ),
+      );
+      break;
+    }
+    case "add":
+      dialog(
+        "Add participant",
+        '<label>Full name for certificate<input name="name" maxlength="160" required></label><label>Email address<input name="email" type="email" maxlength="254" required></label>',
+        "Add to roster",
+        (f) => addPerson(f, false),
+      );
+      break;
+    case "paid":
+      await save((c) => {
+        const person = c.people.find((p) => p.email === email);
+        person.paid = !person.paid;
+      }, "Payment status saved.");
+      break;
+    case "rosterExport":
+      exportCsv("participants.csv", [
+        ["name", "email", "payment"],
+        ...course.people.map((p) => [
+          p.name,
+          p.email,
+          p.paid ? "Paid" : "Awaiting payment",
+        ]),
+      ]);
+      break;
+    case "attendanceExport":
+      exportCsv("attendance.csv", [
+        ["name", "email", "minutes attended", "source"],
+        ...course.people.map((p) => [
+          p.name,
+          p.email,
+          p.minutes,
+          p.attendanceSource,
+        ]),
+      ]);
+      break;
+    case "evalExport":
+      exportCsv("evaluation-status.csv", [
+        ["name", "email", "evaluation completed"],
+        ...course.people.map((p) => [p.name, p.email, p.evaluated]),
+      ]);
+      break;
+    case "sampleReport":
+      openReport(
+        "Name (original name),User Email,Join Time,Leave Time,Duration (Minutes)\nAlex Chan,alex@example.test,2027-01-23 19:00:00,2027-01-23 19:50:00,50\nAlex Chan,alex@example.test,2027-01-23 19:45:00,2027-01-23 20:00:00,15\nJamie Wong,jamie@example.test,,,90\nS. Lee,,,,75",
+        "Sample Zoom report",
+      );
+      break;
+    case "discard":
+      report = null;
+      reportError = "";
+      render();
+      break;
+    case "exclude":
+    case "unmatch": {
+      const r = report.rows[+el.dataset.row - 1];
+      report.overrides.delete(r.target);
+      r.target = "";
+      r.skip = act === "exclude";
+      render();
+      break;
+    }
+    case "restore":
+      report.rows.forEach((r) => {
+        r.skip = false;
+      });
+      render();
+      break;
+    case "minutes":
+    case "override":
+      reviewMinutes(email, act === "override");
+      break;
+    case "apply": {
+      const { matched, pending, skipped } = reconcile(
+        report.rows,
+        report.overrides,
+      );
+      if (pending.length || !matched.length || matched.some((m) => m.issue))
+        break;
+      dialog(
+        "Apply attendance report",
+        `<p>Save attendance for ${matched.length} participants from <b>${esc(report.file)}</b>? ${skipped.length} report entries will be excluded.</p>`,
+        "Apply report",
+        () =>
+          save(
+            (c) => {
+              const byEmail = new Map(matched.map((m) => [m.email, m]));
+              for (const p of c.people) {
+                const m = byEmail.get(p.email);
+                if (m) {
+                  p.minutes = m.minutes;
+                  p.attendanceSource =
+                    (m.manual ? "Reviewed Zoom minutes" : "Zoom report") +
+                    ` · ${m.rows.length} ${m.rows.length === 1 ? "entry" : "entries"}`;
+                }
+              }
+              c.report = {
+                file: report.file,
+                at: new Date().toISOString(),
+                matched: matched.length,
+                skipped: skipped.length,
+              };
+            },
+            "Attendance saved.",
+            () => {
+              report = null;
+              render();
+            },
+          ),
+      );
+      break;
+    }
+    case "issue":
+      dialog(
+        "Review sample certificate",
+        `<p>${personCell(p)}</p><p>Attendance · ${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<br>Evaluation · ${p.evaluated ? "Completed" : "Pending"}</p><p>Issuing makes the sample available in participant preview.</p>`,
+        "Approve sample copy",
+        () =>
+          save((c) => {
+            c.people.find((x) => x.email === email).issued = true;
+          }, "Sample certificate issued."),
+      );
+      break;
+    case "showCopy":
+      viewer = email;
+      go("certificate");
+      break;
+    case "print":
+      window.print();
+      break;
+    case "paginate": {
+      const n = Number(el.dataset.to);
+      switch (el.dataset.key) {
+        case "roster":
+          rosterPage = n;
+          break;
+        case "pending":
+          reportPage = n;
+          break;
+        case "matched":
+          matchPage = n;
+          break;
+        case "review":
+          reviewPage = n;
+          break;
+      }
+      render();
+      break;
+    }
+  }
+}
+function addPerson(f, participant) {
+  const name = String(f.get("name")).trim(),
+    email = normalize(f.get("email"));
+  if (!name || !emailOK(email)) {
+    toast("Enter a certificate name and valid email address.");
+    return false;
+  }
+  if (course.people.some((p) => normalize(p.email) === email)) {
+    toast("This email is already registered.");
+    return false;
+  }
+  if (course.people.length >= 2000) {
+    toast("This roster is full.");
+    return false;
+  }
+  return save(
+    (c) => {
+      const p = newPerson(name, email);
+      if (participant) p.category = f.get("category");
+      c.people.push(p);
+    },
+    participant
+      ? "Registration received. The provider will check your payment."
+      : "Participant added.",
+    () => {
+      if (participant) viewer = email;
+      render();
+      if (participant)
+        $("#registration").innerHTML =
+          `<h2>Registration received</h2><p>${esc(name)} has been added to the course roster. The provider will check your payment.</p><p>${esc(course.instructions)}</p>`;
+    },
+  );
+}
+$("#main").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-act]");
+  if (button) handleAction(button);
+});
+$("#nav").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) handleAction(b);
+});
+$("#main").addEventListener("input", (e) => {
+  if (e.target.id === "search") {
+    rosterFilter = e.target.value;
+    rosterPage = 0;
+    $("#rosterRows").innerHTML = rosterRows();
+  }
+});
+$("#main").addEventListener("change", async (e) => {
+  if (e.target.id === "viewer") {
+    viewer = e.target.value;
+    render();
+    return;
+  }
+  const kind = e.target.dataset.file,
+    file = e.target.files?.[0];
+  if (!kind || !file) return;
+  const epoch = courseEpoch;
+  try {
+    if (file.size > 8 * 1024 * 1024)
+      throw Error("Choose a CSV smaller than 8 MB.");
+    const data = await file.text();
+    if (epoch !== courseEpoch) return;
+    if (kind === "zoom") openReport(data, file.name);
+    else await importRoster(data);
+  } catch (err) {
+    if (kind === "zoom") {
+      reportError = err.message;
+      render();
+    } else toast(err.message);
+  } finally {
+    e.target.value = "";
+  }
+});
+$("#main").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (working) return;
+  const form = e.target,
+    f = new FormData(form);
+  if (learnerToken) {
+    if (form.id !== "registration" && form.id !== "evaluationForm") return;
+    await loadLearner({
+      ...Object.fromEntries(f),
+      action: form.id === "registration" ? "register" : "evaluate",
+    });
+    return;
+  }
+  if (form.dataset.assign) {
+    const r = report.rows[Number(form.dataset.assign) - 1],
+      p = course.people.find(
+        (x) => normalize(x.email) === normalize(f.get("email")),
+      );
+    if (!p) return toast("Choose an email from this course roster.");
+    r.target = p.email;
+    report.overrides.delete(p.email);
+    render();
+    return;
+  }
+  if (form.id === "setup") {
+    const title = String(f.get("course")).trim(),
+      zoom = String(f.get("zoom")).trim();
+    if (!title) return toast("Enter a course title.");
+    if (zoom) {
+      try {
+        const u = new URL(zoom);
+        if (
+          u.protocol !== "https:" ||
+          u.username ||
+          u.password ||
+          u.port ||
+          !/(^|\.)(zoom\.us|zoom\.com|zoomgov\.com)$/i.test(u.hostname)
+        )
+          throw Error();
+      } catch {
+        return toast("Enter an HTTPS meeting link on a Zoom domain.");
+      }
+    }
+    await save(
+      (c) =>
+        Object.assign(c, {
+          course: title,
+          date: f.get("date"),
+          duration: Number(f.get("duration")),
+          instructions: f.get("instructions"),
+          zoom,
+        }),
+      "Course details saved.",
+    );
+  } else if (form.id === "registration") await addPerson(f, true);
+  else if (form.id === "evaluationForm")
+    await save((c) => {
+      const p = c.people.find((p) => p.email === viewer);
+      p.evaluated = true;
+      p.response = Object.fromEntries(f);
+    }, "Evaluation saved.");
+});
+$("#dialogform").onsubmit = async (e) => {
+  e.preventDefault();
+  if (working) return;
+  const ok = await modalAction(new FormData(e.target));
+  if (ok && $("#dialog").open) $("#dialog").close();
+};
+$("#cancel").onclick = () => $("#dialog").close();
+$("#mode").onclick = () =>
+  go(view === "provider" ? steps[course.stage].participant : "overview");
+$("#courses").onchange = (e) => loadCourse(e.target.value);
+$("#newCourse").onclick = () =>
+  dialog(
+    "Create a course",
+    '<label>Course title<input name="title" maxlength="160" required autofocus></label><p class="muted small">The course starts in enrolment with an empty roster.</p>',
+    "Create course",
+    async (f) => {
+      const title = String(f.get("title")).trim();
+      if (!title) {
+        toast("Enter a course title.");
+        return false;
+      }
+      const id = ($("#dialogform").dataset.courseId ||= crypto.randomUUID()),
+        data = initialCourse(title);
+      setBusy(true);
+      try {
+        try {
+          await putCourse(id, 0, data);
+        } catch (e) {
+          const existing = await getCourse(id);
+          if (!existing || existing.course.course !== title) throw e;
+        }
+        catalog.push({ id, title });
+        await loadCourse(id, "setup");
+        return true;
+      } catch (e) {
+        toast(e.message);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+  );
+window.addEventListener("popstate", () => {
+  if (working || learnerToken) return;
+  const url = new URL(location.href),
+    id = url.searchParams.get("course") || "sample";
+  if (id !== courseId) loadCourse(id, location.hash.slice(1));
+  else if (course) go(location.hash.slice(1), false);
+});
+async function loadLearner(submission) {
+  setBusy(true);
+  try {
+    const data = await request(
+      "/api/join/" + encodeURIComponent(learnerToken),
+      submission
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(submission),
+          }
+        : {},
+    );
+    course = { ...data, people: data.person ? [data.person] : [] };
+    viewer = data.person?.email || data.email;
+    view = "participant";
+    page = steps[course.stage].participant;
+    $("#courseStatus").textContent = "Participant";
+    $("#main").innerHTML =
+      `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · Zoom · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
+    $("#refreshCourse").onclick = () => loadLearner();
+  } catch (e) {
+    if (submission && $("#learnerError")) {
+      const box = $("#learnerError");
+      box.textContent = e.message;
+      box.hidden = false;
+      box.scrollIntoView({ block: "nearest" });
+    } else fail(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+async function start() {
+  if (learnerToken) {
+    document.body.classList.add("learner");
+    $("aside").hidden = true;
+    await loadLearner();
+    return;
+  }
+  try {
+    if (fileDemo) {
+      catalog = Object.keys(localStorage)
+        .filter((k) => k.startsWith("hknursebase.v4."))
+        .map((k) => ({
+          id: k.slice("hknursebase.v4.".length),
+          title: JSON.parse(localStorage.getItem(k)).course.course,
+        }));
+    } else catalog = await request("/api/courses");
+    const url = new URL(location.href);
+    await loadCourse(
+      url.searchParams.get("course") || "sample",
+      url.hash.slice(1),
+    );
+  } catch (e) {
+    fail(e.message);
+  }
+}
+start();
