@@ -1,41 +1,75 @@
 import html from "../dist/index.html";
 import { courseApi } from "./api.ts";
 import type { CourseDatabase } from "./database.ts";
-
+import { ParticipantCipher } from "./crypto.ts";
+import { CourseStore, CourseSizeError } from "./store.ts";
+import { Auth } from "./auth.ts";
+export interface Env {
+  DB: CourseDatabase;
+  PARTICIPANT_ENCRYPTION_KEY: string;
+  ACCOUNT_LOOKUP_KEY: string;
+  DATA_MIGRATION_TOKEN?: string;
+}
 export default {
-  async fetch(
-    request: Request,
-    env: { DB: CourseDatabase },
-  ): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/api/")) {
       try {
-        return await courseApi(request, env.DB);
-      } catch {
+        const cipher = new ParticipantCipher(env.PARTICIPANT_ENCRYPTION_KEY);
+        const store = new CourseStore(env.DB, cipher);
+        if (path === "/api/security/migrate") {
+          if (
+            !env.DATA_MIGRATION_TOKEN ||
+            request.headers.get("Authorization") !==
+              "Bearer " + env.DATA_MIGRATION_TOKEN ||
+            request.method !== "POST"
+          )
+            return new Response("Forbidden", { status: 403 });
+          return Response.json(
+            { processed: await store.migrateAll() },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
+        if (path.startsWith("/api/auth/")) return await auth.handle(request);
+        const identity = await auth.identity(request);
+        if (!identity)
+          return Response.json(
+            { error: "Sign in to open your course workspace." },
+            { status: 401, headers: { "Cache-Control": "no-store" } },
+          );
+        const headers = new Headers(request.headers);
+        headers.set("oai-authenticated-user-id", identity.id);
+        headers.set("oai-authenticated-user-email", identity.email);
+        headers.set("cne-email-verified", String(identity.verified));
+        return await courseApi(new Request(request, { headers }), store);
+      } catch (error) {
+        if (error instanceof CourseSizeError)
+          return Response.json(
+            { error: error.message },
+            { status: 413, headers: { "Cache-Control": "no-store" } },
+          );
         return Response.json(
           {
             error:
               "Course storage is temporarily unavailable. Please try again.",
           },
-          {
-            status: 503,
-            headers: { "Cache-Control": "private, no-store" },
-          },
+          { status: 503, headers: { "Cache-Control": "private, no-store" } },
         );
       }
     }
     if (
       (path === "/" || path === "/index.html" || path.startsWith("/join/")) &&
-      (request.method === "GET" || request.method === "HEAD")
-    ) {
+      ["GET", "HEAD"].includes(request.method)
+    )
       return new Response(request.method === "HEAD" ? null : html, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "private, no-cache",
           "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "same-origin",
         },
       });
-    }
     return new Response("Not found", { status: 404 });
   },
 };

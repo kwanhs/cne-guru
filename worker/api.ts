@@ -1,4 +1,5 @@
 import type { Course, LearnerView, Participant } from "../shared/course.ts";
+import type { CourseStore } from "./store.ts";
 import type { CourseDatabase } from "./database.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -78,8 +79,9 @@ function validCourse(c: unknown): c is Course {
 
 export async function courseApi(
   request: Request,
-  db: CourseDatabase,
+  store: CourseStore,
 ): Promise<Response> {
+  const db = store.db;
   const url = new URL(request.url);
   const owner = request.headers.get("oai-authenticated-user-id");
   if (!owner)
@@ -94,7 +96,7 @@ export async function courseApi(
   if (url.pathname.startsWith("/api/join/"))
     return learnerApi(
       request,
-      db,
+      store,
       owner,
       url.pathname.slice("/api/join/".length),
     );
@@ -111,15 +113,8 @@ export async function courseApi(
   if (!url.pathname.startsWith("/api/courses/") || !courseKey.test(id))
     return json({ error: "Course not found." }, 404);
   if (request.method === "GET") {
-    const row = await db
-      .prepare(
-        "SELECT revision, payload FROM courses WHERE owner_id = ? AND course_id = ?",
-      )
-      .bind(owner, id)
-      .first<{ revision: number; payload: string }>();
-    return row
-      ? json({ revision: row.revision, course: JSON.parse(row.payload) })
-      : json({ error: "Course not found." }, 404);
+    const row = await store.read(owner, id);
+    return row ? json(row) : json({ error: "Course not found." }, 404);
   }
   if (request.method !== "PUT")
     return json({ error: "Unsupported method." }, 405);
@@ -151,21 +146,8 @@ export async function courseApi(
       { error: "Check the course and participant details, then try again." },
       422,
     );
-  const payload = JSON.stringify(edit.course);
-  const write =
-    edit.revision === 0
-      ? db
-          .prepare(
-            "INSERT INTO courses (owner_id, course_id, title, revision, payload) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO NOTHING",
-          )
-          .bind(owner, id, edit.course.course, payload)
-      : db
-          .prepare(
-            "UPDATE courses SET title = ?, payload = ?, revision = revision + 1 WHERE owner_id = ? AND course_id = ? AND revision = ?",
-          )
-          .bind(edit.course.course, payload, owner, id, edit.revision);
-  const result = await write.run();
-  return result.meta.changes === 1
+  const written = await store.write(owner, id, edit.revision, edit.course);
+  return written
     ? json({ revision: edit.revision + 1 })
     : json(
         {
@@ -209,11 +191,16 @@ async function participantLink(
     ? json({ path: "/join/" + link.token })
     : json({ error: "Save the course before creating its link." }, 404);
 }
-function learnerRecord(people: Participant[], subject: string, email: string) {
+function learnerRecord(
+  people: Participant[],
+  subject: string,
+  email: string,
+  verified = true,
+) {
   return people.findIndex(
     (p) =>
       p.learnerId === subject ||
-      (!p.learnerId && p.email.toLowerCase() === email),
+      (verified && !p.learnerId && p.email.toLowerCase() === email),
   );
 }
 function learnerView(
@@ -242,7 +229,7 @@ function learnerView(
 }
 async function learnerApi(
   request: Request,
-  db: CourseDatabase,
+  store: CourseStore,
   subject: string,
   token: string,
 ) {
@@ -260,17 +247,17 @@ async function learnerApi(
       { error: "Sign in with the email address used for this course." },
       401,
     );
-  const load = () =>
-    db
-      .prepare(
-        `SELECT c.owner_id,c.course_id,c.payload FROM courses c JOIN participant_links l ON c.owner_id=l.owner_id AND c.course_id=l.course_id WHERE l.token=?`,
-      )
-      .bind(token)
-      .first<{ owner_id: string; course_id: string; payload: string }>();
+  const link = await store.db
+    .prepare("SELECT owner_id,course_id FROM participant_links WHERE token=?")
+    .bind(token)
+    .first<{ owner_id: string; course_id: string }>();
+  if (!link) return json({ error: "This course link is unavailable." }, 404);
+  const verified = request.headers.get("cne-email-verified") !== "false";
+  const load = () => store.read(link.owner_id, link.course_id);
   const row = await load();
   if (!row) return json({ error: "This course link is unavailable." }, 404);
-  const course: Course = JSON.parse(row.payload),
-    index = learnerRecord(course.people, subject, email),
+  const course = row.course,
+    index = learnerRecord(course.people, subject, email, verified),
     person = course.people[index];
   if (request.method === "GET") return json(learnerView(course, person, email));
   if (request.method !== "POST" || !originWrite(request))
@@ -307,7 +294,7 @@ async function learnerApi(
         { error: "Enter your certificate name and professional category." },
         422,
       );
-    const record = {
+    const participant: Participant = {
       name,
       email,
       learnerId: subject,
@@ -317,23 +304,36 @@ async function learnerApi(
       evaluated: false,
       issued: false,
     };
-    // A single guarded write handles retries and simultaneous enrolments against the latest roster.
-    await db
-      .prepare(
-        `UPDATE courses SET payload=json_insert(payload,'$.people[#]',json(?)), revision=revision+1
-      WHERE owner_id=? AND course_id=? AND json_extract(payload,'$.stage')=0 AND json_array_length(payload,'$.people')<2000
-      AND length(CAST(payload AS BLOB)) + ? < 1800000
-      AND NOT EXISTS (SELECT 1 FROM json_each(payload,'$.people') WHERE lower(json_extract(value,'$.email'))=? OR json_extract(value,'$.learnerId')=?)`,
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const latest = await load();
+      if (!latest) return conflict();
+      if (learnerRecord(latest.course.people, subject, email, verified) >= 0)
+        break;
+      if (latest.course.stage !== 0 || latest.course.people.length >= 2000)
+        return conflict();
+      if (latest.course.people.some((p) => p.email.toLowerCase() === email))
+        return json(
+          {
+            error:
+              "Verify your email through the provider before accessing an existing registration.",
+          },
+          403,
+        );
+      latest.course.people.push(participant);
+      if (
+        new TextEncoder().encode(JSON.stringify(latest.course)).length > 1800000
       )
-      .bind(
-        JSON.stringify(record),
-        row.owner_id,
-        row.course_id,
-        new TextEncoder().encode(JSON.stringify(record)).length + 2,
-        email,
-        subject,
+        return conflict();
+      if (
+        await store.write(
+          link.owner_id,
+          link.course_id,
+          latest.revision,
+          latest.course,
+        )
       )
-      .run();
+        break;
+    }
   } else if (record(body) && body.action === "evaluate") {
     if (!person)
       return json(
@@ -359,37 +359,35 @@ async function learnerApi(
         422,
       );
     answer.feedback = feedback;
-    const path = `$.people[${index}]`,
-      serialized = JSON.stringify(answer);
-    await db
-      .prepare(
-        `UPDATE courses SET payload=json_set(payload,?,json(?),?,json('true'),?,?),revision=revision+1
-      WHERE owner_id=? AND course_id=? AND json_extract(payload,'$.stage')=2 AND json_extract(payload,?)=0
-      AND (json_extract(payload,?)=? OR (json_extract(payload,?) IS NULL AND lower(json_extract(payload,?))=?))
-      AND length(CAST(payload AS BLOB)) + ? < 1800000`,
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const latest = await load();
+      if (!latest || latest.course.stage !== 2) return conflict();
+      const current =
+        latest.course.people[
+          learnerRecord(latest.course.people, subject, email, verified)
+        ];
+      if (!current)
+        return json({ error: "Your account is outside this roster." }, 403);
+      if (current.evaluated) break;
+      current.response = answer;
+      current.evaluated = true;
+      current.learnerId = subject;
+      if (
+        await store.write(
+          link.owner_id,
+          link.course_id,
+          latest.revision,
+          latest.course,
+        )
       )
-      .bind(
-        path + ".response",
-        serialized,
-        path + ".evaluated",
-        path + ".learnerId",
-        subject,
-        row.owner_id,
-        row.course_id,
-        path + ".evaluated",
-        path + ".learnerId",
-        subject,
-        path + ".learnerId",
-        path + ".email",
-        email,
-        new TextEncoder().encode(serialized + subject).length + 70,
-      )
-      .run();
+        break;
+    }
   } else return json({ error: "Unknown participant action." }, 400);
   const latest = await load();
   if (!latest) return conflict();
-  const current: Course = JSON.parse(latest.payload),
-    self = current.people[learnerRecord(current.people, subject, email)];
+  const current: Course = latest.course,
+    self =
+      current.people[learnerRecord(current.people, subject, email, verified)];
   if (!self || (body.action === "evaluate" && !self.evaluated))
     return conflict();
   return json(learnerView(current, self, email));

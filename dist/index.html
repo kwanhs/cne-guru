@@ -1023,7 +1023,92 @@ footer {
       </form>
     </dialog>
     <script type="module">
-      // app/report.ts
+      // app/auth.ts
+var main = () => document.querySelector("#main");
+async function api(path, body) {
+  const res = await fetch("/api/auth/" + path, {
+    cache: "no-store",
+    ...body ? {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    } : {}
+  });
+  const value = await res.json();
+  if (!res.ok) throw Error(value.error || "Account service unavailable.");
+  return value;
+}
+async function requireAccount() {
+  if (location.protocol === "file:") return;
+  const me = await api("me");
+  if (me) {
+    document.querySelector("aside").removeAttribute("hidden");
+    const bar = document.querySelector(".headerinfo");
+    if (!document.querySelector("#logout")) {
+      const label = document.createElement("span");
+      label.textContent = me.email;
+      label.className = "small";
+      const logout = document.createElement("button");
+      logout.id = "logout";
+      logout.textContent = "Sign out";
+      logout.onclick = async () => {
+        logout.disabled = true;
+        try {
+          await api("logout", {});
+          location.reload();
+        } catch {
+          logout.disabled = false;
+          logout.textContent = "Retry sign out";
+        }
+      };
+      bar.append(label, logout);
+    }
+    return;
+  }
+  document.querySelector("aside").setAttribute("hidden", "");
+  document.body.classList.add("learner");
+  await new Promise((resolve) => {
+    let register = false;
+    const show = () => {
+      main().innerHTML = `<section class="formcard"><h1>${register ? "Create your account" : "Sign in"}</h1><p>${register ? "Register to manage your courses or take part in a course." : "Open your course workspace with your email and password."}</p><form id="accountForm"><label>Email address<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Password<input type="password" name="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'minlength="12"' : ""} maxlength="256" required></label>${register ? '<p class="small muted">Use at least 12 characters. Use your registered course email address.</p><label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label>' : ""}<p id="authError" role="alert"></p><button class="primary">${register ? "Create account" : "Sign in"}</button></form><p><button id="switchAccount" class="linklike">${register ? "Already registered? Sign in" : "Create an account"}</button></p></section>`;
+      document.querySelector("#switchAccount").onclick = () => {
+        register = !register;
+        show();
+      };
+      document.querySelector("#accountForm").onsubmit = async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const fields = new FormData(form);
+        const email = String(fields.get("email")), password = String(fields.get("password"));
+        const error = document.querySelector("#authError");
+        if (register && password !== fields.get("confirm")) {
+          error.textContent = "Passwords must match.";
+          return;
+        }
+        const button2 = form.querySelector("button");
+        button2.disabled = true;
+        document.querySelector(
+          "#switchAccount"
+        ).disabled = true;
+        try {
+          await api(register ? "register" : "login", { email, password });
+          document.body.classList.remove("learner");
+          await requireAccount();
+          resolve();
+        } catch (e) {
+          error.textContent = e instanceof Error ? e.message : "Account service unavailable.";
+          button2.disabled = false;
+          document.querySelector(
+            "#switchAccount"
+          ).disabled = false;
+        }
+      };
+    };
+    show();
+  });
+}
+
+// app/report.ts
 function parseCsv(text) {
   const rows = [];
   let row = [], field = "", quoted = false, closed = false;
@@ -1346,6 +1431,9 @@ async function request(path, options = {}) {
     );
   }
   if (!res.ok) {
+    if (res.status === 401) {
+      location.reload();
+    }
     throw Object.assign(
       new Error(value?.error || "The course could not be saved."),
       { status: res.status }
@@ -1353,9 +1441,9 @@ async function request(path, options = {}) {
   }
   return value;
 }
+var offlineSaved = null;
 async function getCourse(id) {
-  if (fileDemo)
-    return JSON.parse(localStorage.getItem("hknursebase.v4." + id) || "null");
+  if (fileDemo) return offlineSaved;
   try {
     return await request("/api/courses/" + id);
   } catch (e) {
@@ -1374,7 +1462,7 @@ async function putCourse(id, revision, data) {
   if ((prior?.revision || 0) !== revision)
     throw Error("Course changed. Reload the latest version.");
   const saved = { revision: revision + 1, course: data };
-  localStorage.setItem("hknursebase.v4." + id, JSON.stringify(saved));
+  offlineSaved = saved;
   return saved;
 }
 function listOptions() {
@@ -1506,7 +1594,7 @@ function render() {
     evaluation: participantScreen,
     certificate: participantScreen
   };
-  $("#main").innerHTML = header + '<div id="saveError" class="message" role="alert" hidden></div>' + timeline() + selectViewer + sections[page]() + `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes stay in this browser. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
+  $("#main").innerHTML = header + '<div id="saveError" class="message" role="alert" hidden></div>' + timeline() + selectViewer + sections[page]() + `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes last for this visit. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
 }
 function overview() {
   const s = course.stage, stage = steps[s], n = course.people.length, paid = course.people.filter((p) => p.paid).length, ev = course.people.filter((p) => p.evaluated).length, recorded = course.people.filter((p) => p.minutes !== null).length, issued = course.people.filter((p) => p.issued).length;
@@ -2163,6 +2251,12 @@ async function loadLearner(submission) {
   }
 }
 async function start() {
+  try {
+    await requireAccount();
+  } catch (e) {
+    fail(errorMessage(e));
+    return;
+  }
   if (learnerToken) {
     document.body.classList.add("learner");
     $("aside").hidden = true;
@@ -2170,12 +2264,8 @@ async function start() {
     return;
   }
   try {
-    if (fileDemo) {
-      catalog = Object.keys(localStorage).filter((k) => k.startsWith("hknursebase.v4.")).map((k) => ({
-        id: k.slice("hknursebase.v4.".length),
-        title: JSON.parse(localStorage.getItem(k)).course.course
-      }));
-    } else catalog = await request("/api/courses");
+    if (fileDemo) catalog = [];
+    else catalog = await request("/api/courses");
     const url = new URL(location.href);
     await loadCourse(
       url.searchParams.get("course") || "sample",

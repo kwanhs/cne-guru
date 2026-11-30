@@ -1,3 +1,4 @@
+import { requireAccount } from "./auth.ts";
 import type {
   Course,
   LearnerView,
@@ -199,6 +200,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     );
   }
   if (!res.ok) {
+    if (res.status === 401) {
+      location.reload();
+    }
     throw Object.assign(
       new Error(value?.error || "The course could not be saved."),
       { status: res.status },
@@ -206,9 +210,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   return value;
 }
+let offlineSaved: SavedCourse | null = null;
 async function getCourse(id: string): Promise<SavedCourse | null> {
-  if (fileDemo)
-    return JSON.parse(localStorage.getItem("hknursebase.v4." + id) || "null");
+  if (fileDemo) return offlineSaved;
   try {
     return await request<SavedCourse>("/api/courses/" + id);
   } catch (e) {
@@ -231,7 +235,7 @@ async function putCourse(
   if ((prior?.revision || 0) !== revision)
     throw Error("Course changed. Reload the latest version.");
   const saved = { revision: revision + 1, course: data };
-  localStorage.setItem("hknursebase.v4." + id, JSON.stringify(saved));
+  offlineSaved = saved;
   return saved;
 }
 function listOptions() {
@@ -411,7 +415,7 @@ function render() {
     timeline() +
     selectViewer +
     sections[page]() +
-    `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes stay in this browser. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
+    `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes last for this visit. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
 }
 function overview() {
   const s = course.stage,
@@ -1160,6 +1164,12 @@ async function loadLearner(submission?: Record<string, string>) {
   }
 }
 async function start() {
+  try {
+    await requireAccount();
+  } catch (e) {
+    fail(errorMessage(e));
+    return;
+  }
   if (learnerToken) {
     document.body.classList.add("learner");
     $("aside").hidden = true;
@@ -1167,15 +1177,8 @@ async function start() {
     return;
   }
   try {
-    if (fileDemo) {
-      catalog = Object.keys(localStorage)
-        .filter((k) => k.startsWith("hknursebase.v4."))
-        .map((k) => ({
-          id: k.slice("hknursebase.v4.".length),
-          title: (JSON.parse(localStorage.getItem(k)!) as SavedCourse).course
-            .course,
-        }));
-    } else catalog = await request("/api/courses");
+    if (fileDemo) catalog = [];
+    else catalog = await request("/api/courses");
     const url = new URL(location.href);
     await loadCourse(
       url.searchParams.get("course") || "sample",

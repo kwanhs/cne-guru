@@ -26,3 +26,22 @@ export const participantLinks = sqliteTable(
   },
   (t) => [uniqueIndex("participant_link_course").on(t.ownerId, t.courseId)],
 );
+
+export const accounts = sqliteTable("accounts", {
+  id: text("id").primaryKey(),
+  emailHash: text("email_hash").notNull().unique(),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  salt: text("salt").notNull(),
+  verified: integer("verified").notNull().default(0),
+});
+export const sessions = sqliteTable("sessions", {
+  hash: text("hash").primaryKey(),
+  accountId: text("account_id").notNull(),
+  expires: integer("expires").notNull(),
+});
+export const authLimits = sqliteTable("auth_limits", {
+  hash: text("hash").primaryKey(),
+  attempts: integer("attempts").notNull(),
+  expires: integer("expires").notNull(),
+});

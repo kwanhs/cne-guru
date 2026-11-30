@@ -1,3 +1,5 @@
+import { ParticipantCipher } from '../worker/crypto.ts';
+import { CourseStore } from '../worker/store.ts';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,7 +16,7 @@ test("provider issues stable course link; learners see and change only their own
         "utf8",
       ),
     );
-  const db = binding(local),
+  const db = new CourseStore(binding(local),new ParticipantCipher(btoa("x".repeat(32)))),
     base = "https://pilot.test";
   const call = (
     path: string,

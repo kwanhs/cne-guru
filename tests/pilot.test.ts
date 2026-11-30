@@ -1,3 +1,5 @@
+import { ParticipantCipher } from '../worker/crypto.ts';
+import { CourseStore } from '../worker/store.ts';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -69,7 +71,7 @@ test("storage persists the full course, isolates owners and rejects stale and cr
       "utf8",
     ),
   );
-  const env = binding(db);
+  const env = new CourseStore(binding(db),new ParticipantCipher(btoa("x".repeat(32))));
   const course = {
     course: "January trial",
     stage: 2,

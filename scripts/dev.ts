@@ -1,6 +1,6 @@
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync, writeFileSync } from "node:fs";
 import { build } from "./build.ts";
 import { binding } from "./sqlite.ts";
 await build();
@@ -35,6 +35,21 @@ for (const { tag } of journal.entries) {
     throw e;
   }
 }
+const secretPath = ".sites-runtime/secrets.json";
+if (!existsSync(secretPath))
+  writeFileSync(
+    secretPath,
+    JSON.stringify({
+      PARTICIPANT_ENCRYPTION_KEY: Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32)),
+      ).toString("base64"),
+      ACCOUNT_LOOKUP_KEY: Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32)),
+      ).toString("base64"),
+    }),
+    { mode: 0o600 },
+  );
+const secrets = JSON.parse(readFileSync(secretPath, "utf8"));
 const db = binding(local);
 const option = (k: string, v: string) => {
   const i = process.argv.indexOf(k);
@@ -71,7 +86,7 @@ http
           headers,
           ...(parts.length ? { body: Buffer.concat(parts) } : {}),
         }),
-        { DB: db },
+        { DB: db, ...secrets },
       );
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
