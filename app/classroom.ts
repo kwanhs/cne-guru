@@ -56,10 +56,14 @@ function presenterControls(self: LocalMedia) {
   screen.onclick = () =>
     toggle(
       screen,
-      () =>
-        self.screenShareEnabled
-          ? self.disableScreenShare()
-          : self.enableScreenShare(),
+      async () => {
+        if (self.screenShareEnabled) return self.disableScreenShare();
+        await self.enableScreenShare();
+        if (!self.screenShareEnabled)
+          throw Error(
+            "RealtimeKit did not start publishing. Try sharing again.",
+          );
+      },
       "Select a tab, window or screen in the browser picker and allow sharing.",
     );
   for (const event of [
@@ -71,11 +75,60 @@ function presenterControls(self: LocalMedia) {
     self.on(event, sync);
   sync();
 }
+interface RemoteParticipant {
+  screenShareEnabled: boolean;
+  screenShareTracks?: { video?: MediaStreamTrack };
+}
+interface JoinedParticipants {
+  toArray(): RemoteParticipant[];
+  on(event: string, listener: () => void): void;
+}
+
+// Reconcile from current participants so joining during an existing share works too.
+function displayRemoteScreen(self: LocalMedia, joined: JoinedParticipants) {
+  const video = document.querySelector<HTMLVideoElement>("#sharedScreen")!;
+  let current: MediaStreamTrack | undefined;
+  function sync() {
+    const track = self.roomJoined
+      ? joined
+          .toArray()
+          .filter((peer) => peer.screenShareEnabled)
+          .map((peer) => peer.screenShareTracks?.video)
+          .find((track) => track?.readyState === "live")
+      : undefined;
+    if (current === track) return;
+    current?.removeEventListener("ended", sync);
+    current = track;
+    current?.addEventListener("ended", sync);
+    video.srcObject = track ? new MediaStream([track]) : null;
+    video.hidden = !track;
+  }
+  for (const event of [
+    "screenShareUpdate",
+    "participantJoined",
+    "participantLeft",
+    "participantsCleared",
+    "participantsUpdate",
+  ])
+    joined.on(event, sync);
+  self.on("roomJoined", sync);
+  self.on("roomLeft", () => {
+    current?.removeEventListener("ended", sync);
+    current = undefined;
+    video.srcObject = null;
+    video.hidden = true;
+  });
+  sync();
+}
 declare const RealtimeKitClient: {
   init(options: {
     authToken: string;
     defaults: { audio: boolean; video: boolean };
-  }): Promise<{ self: LocalMedia; leave(): Promise<void> }>;
+  }): Promise<{
+    self: LocalMedia;
+    participants: { joined: JoinedParticipants };
+    leave(): Promise<void>;
+  }>;
 };
 async function openRoom() {
   const status = document.getElementById("status")!;
@@ -111,7 +164,8 @@ async function openRoom() {
       showSetupScreen: true,
       mode: "fill",
     });
-    if (!learner) presenterControls(meeting.self);
+    if (learner) displayRemoteScreen(meeting.self, meeting.participants.joined);
+    else presenterControls(meeting.self);
     status.replaceWith(ui);
     window.addEventListener(
       "pagehide",
