@@ -1,186 +1,222 @@
-interface LocalMedia {
-  roomJoined: boolean;
-  videoEnabled: boolean;
-  screenShareEnabled: boolean;
-  enableVideo(): Promise<void>;
-  disableVideo(): Promise<void>;
-  enableScreenShare(): Promise<void>;
-  disableScreenShare(): Promise<void>;
-  on(event: string, listener: () => void): void;
-}
-
-function presenterControls(self: LocalMedia) {
-  const bar = document.querySelector("nav")!;
-  const camera = document.querySelector<HTMLButtonElement>("#camera")!;
-  const screen = document.querySelector<HTMLButtonElement>("#screen")!;
-  const message = document.getElementById("mediaMessage")!;
-  const supportsShare =
-    typeof navigator.mediaDevices?.getDisplayMedia === "function";
-  function sync() {
-    bar.hidden = !self.roomJoined;
-    camera.textContent = self.videoEnabled
-      ? "Turn camera off"
-      : "Turn camera on";
-    screen.textContent = self.screenShareEnabled
-      ? "Stop sharing"
-      : "Share screen";
-    if (!supportsShare) {
-      screen.disabled = true;
-      message.textContent =
-        "To share slides, open the presenter classroom in a desktop browser that supports screen sharing.";
-    }
-  }
-  async function toggle(
-    button: HTMLButtonElement,
-    action: () => Promise<void>,
-    hint: string,
-  ) {
-    button.disabled = true;
-    message.textContent = "";
-    try {
-      await action();
-    } catch (error) {
-      message.textContent =
-        hint + (error instanceof Error ? " " + error.message : "");
-    } finally {
-      button.disabled = false;
-      sync();
-    }
-  }
-  camera.onclick = () =>
-    toggle(
-      camera,
-      () => (self.videoEnabled ? self.disableVideo() : self.enableVideo()),
-      "Check camera access in your browser and device settings.",
-    );
-  screen.onclick = () =>
-    toggle(
-      screen,
-      async () => {
-        if (self.screenShareEnabled) return self.disableScreenShare();
-        await self.enableScreenShare();
-        if (!self.screenShareEnabled)
-          throw Error(
-            "RealtimeKit did not start publishing. Try sharing again.",
-          );
-      },
-      "Select a tab, window or screen in the browser picker and allow sharing.",
-    );
-  for (const event of [
-    "roomJoined",
-    "roomLeft",
-    "videoUpdate",
-    "screenShareUpdate",
-  ])
-    self.on(event, sync);
-  sync();
-}
-interface RemoteParticipant {
-  screenShareEnabled: boolean;
-  screenShareTracks?: { video?: MediaStreamTrack };
-}
-interface JoinedParticipants {
-  toArray(): RemoteParticipant[];
-  on(event: string, listener: () => void): void;
-}
-
-// Reconcile from current participants so joining during an existing share works too.
-function displayRemoteScreen(self: LocalMedia, joined: JoinedParticipants) {
-  const video = document.querySelector<HTMLVideoElement>("#sharedScreen")!;
-  let current: MediaStreamTrack | undefined;
-  function sync() {
-    const track = self.roomJoined
-      ? joined
-          .toArray()
-          .filter((peer) => peer.screenShareEnabled)
-          .map((peer) => peer.screenShareTracks?.video)
-          .find((track) => track?.readyState === "live")
-      : undefined;
-    if (current === track) return;
-    current?.removeEventListener("ended", sync);
-    current = track;
-    current?.addEventListener("ended", sync);
-    video.srcObject = track ? new MediaStream([track]) : null;
-    video.hidden = !track;
-  }
-  for (const event of [
-    "screenShareUpdate",
-    "participantJoined",
-    "participantLeft",
-    "participantsCleared",
-    "participantsUpdate",
-  ])
-    joined.on(event, sync);
-  self.on("roomJoined", sync);
-  self.on("roomLeft", () => {
-    current?.removeEventListener("ended", sync);
-    current = undefined;
-    video.srcObject = null;
-    video.hidden = true;
+const params = new URLSearchParams(location.hash.slice(1));
+const join = params.get("join");
+const presenter = !join;
+const endpoint = join
+  ? "/api/join/" + encodeURIComponent(join)
+  : "/api/classroom/" + encodeURIComponent(params.get("course") ?? "");
+const status = document.querySelector<HTMLElement>("#status")!;
+const player = document.querySelector("video")!;
+const button = (id: string) =>
+  document.querySelector<HTMLButtonElement>("#" + id)!;
+const start = button("start"),
+  leave = button("leave"),
+  mic = button("mic"),
+  camera = button("camera"),
+  screen = button("screen");
+let pc: RTCPeerConnection | undefined;
+let microphone: MediaStreamTrack | undefined,
+  webcam: MediaStreamTrack | undefined,
+  display: MediaStreamTrack | undefined,
+  standby: MediaStreamTrack | undefined;
+let sender: RTCRtpSender | undefined;
+let session: { session: string; ticket: string } | undefined;
+start.textContent = presenter ? "Go live" : "Watch live";
+status.textContent = presenter
+  ? "Start with your microphone. You can then share slides or turn on your camera."
+  : "Join the live course.";
+player.muted = presenter;
+async function signal(step: string, values = {}, keepalive = false) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "classroom", step, ...values }),
+    keepalive,
   });
-  sync();
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || "Could not connect.");
+  return data;
 }
-declare const RealtimeKitClient: {
-  init(options: {
-    authToken: string;
-    defaults: { audio: boolean; video: boolean };
-  }): Promise<{
-    self: LocalMedia;
-    participants: { joined: JoinedParticipants };
-    leave(): Promise<void>;
-  }>;
-};
-async function openRoom() {
-  const status = document.getElementById("status")!;
-  const params = new URLSearchParams(location.hash.slice(1));
-  const learner = params.get("join");
-  const endpoint = learner
-    ? "/api/join/" + encodeURIComponent(learner)
-    : "/api/classroom/" + encodeURIComponent(params.get("course") ?? "");
+function end() {
+  if (presenter && session) void signal("end", session, true).catch(() => {});
+  session = undefined;
+  const previous = pc;
+  pc = undefined;
+  previous?.close();
+  for (const track of [microphone, webcam, display, standby]) track?.stop();
+  microphone = webcam = display = standby = sender = undefined;
+  player.srcObject = null;
+  start.hidden = false;
+  start.disabled = false;
+  mic.hidden = camera.hidden = screen.hidden = leave.hidden = true;
+}
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Connection failed.";
+}
+async function localDescription(
+  peer: RTCPeerConnection,
+  description: RTCSessionDescriptionInit,
+) {
+  await peer.setLocalDescription(description);
+  if (peer.iceGatheringState !== "complete")
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        peer.removeEventListener("icegatheringstatechange", check);
+        resolve();
+      };
+      const check = () => {
+        if (peer.iceGatheringState === "complete") finish();
+      };
+      const timer = setTimeout(finish, 5000);
+      peer.addEventListener("icegatheringstatechange", check);
+      check();
+    });
+  return peer.localDescription!.sdp;
+}
+async function switchVideo() {
+  const track = display ?? webcam ?? standby;
+  if (!track || !sender) return;
+  await sender.replaceTrack(track);
+  player.srcObject = new MediaStream([track]);
+  camera.textContent = webcam ? "Turn camera off" : "Turn camera on";
+  screen.textContent = display ? "Stop sharing" : "Share screen";
+}
+async function toggleSource(isScreen: boolean) {
+  screen.disabled = camera.disabled = true;
+  const connection = pc;
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "classroom" }),
-    });
-    const data = await response.json();
-    if (!response.ok)
-      throw Error(data.error || "The classroom could not be opened.");
-    await Promise.race([
-      customElements.whenDefined("rtk-meeting"),
-      new Promise((_, reject) =>
-        setTimeout(
-          () => reject(Error("The video controls could not load.")),
-          15000,
-        ),
-      ),
-    ]);
-    const meeting = await RealtimeKitClient.init({
-      authToken: data.token,
-      defaults: { audio: false, video: !learner },
-    });
-    const ui = Object.assign(document.createElement("rtk-meeting"), {
-      meeting,
-      showSetupScreen: true,
-      mode: "fill",
-    });
-    if (learner) displayRemoteScreen(meeting.self, meeting.participants.joined);
-    else presenterControls(meeting.self);
-    status.replaceWith(ui);
-    window.addEventListener(
-      "pagehide",
-      () => void meeting.leave().catch(() => {}),
-      { once: true },
-    );
+    const old = isScreen ? display : webcam;
+    const next = old
+      ? undefined
+      : (isScreen
+          ? await navigator.mediaDevices.getDisplayMedia({
+              video: { frameRate: 15 },
+              audio: false,
+            })
+          : await navigator.mediaDevices.getUserMedia({
+              video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: false,
+            })
+        ).getVideoTracks()[0];
+    if (!pc || pc !== connection) {
+      next?.stop();
+      return;
+    }
+    if (isScreen) display = next;
+    else webcam = next;
+    try {
+      await switchVideo();
+    } catch (error) {
+      if (isScreen) display = old;
+      else webcam = old;
+      next?.stop();
+      throw error;
+    }
+    old?.stop();
+    if (next)
+      next.onended = () => {
+        if (next === display) display = undefined;
+        if (next === webcam) webcam = undefined;
+        void switchVideo().catch((error) => {
+          status.textContent = errorMessage(error);
+        });
+      };
   } catch (error) {
-    status.textContent =
-      error instanceof Error
-        ? error.message
-        : "The classroom could not be opened.";
-    const retry = document.createElement("button");
-    retry.textContent = "Try again";
-    retry.onclick = () => location.reload();
-    status.append(" ", retry);
+    status.textContent = errorMessage(error);
+  } finally {
+    screen.disabled = !navigator.mediaDevices?.getDisplayMedia;
+    camera.disabled = false;
   }
 }
-void openRoom();
+camera.onclick = () => void toggleSource(false);
+screen.onclick = () => void toggleSource(true);
+mic.onclick = () => {
+  if (microphone) microphone.enabled = !microphone.enabled;
+  mic.textContent = microphone?.enabled
+    ? "Mute microphone"
+    : "Unmute microphone";
+};
+start.onclick = async () => {
+  start.disabled = true;
+  status.textContent = "Connecting…";
+  try {
+    const peer = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }],
+    });
+    pc = peer;
+    peer.onconnectionstatechange = () => {
+      if (peer !== pc) return;
+      if (peer.connectionState === "connected")
+        status.textContent = presenter ? "You are live." : "Live course";
+      if (peer.connectionState === "failed") {
+        end();
+        status.textContent = "Connection lost. Rejoin the course.";
+      }
+      if (peer.connectionState === "disconnected")
+        status.textContent = "Connection interrupted. Reconnecting…";
+    };
+    if (presenter) {
+      microphone = (
+        await navigator.mediaDevices.getUserMedia({ audio: true })
+      ).getAudioTracks()[0];
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext("2d")!;
+      standby = canvas.captureStream(1).getVideoTracks()[0];
+      ctx.fillStyle = "#142522";
+      ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = "white";
+      ctx.font = "48px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("CNE live classroom", 640, 360);
+      const audio = peer.addTransceiver(microphone, { direction: "sendonly" });
+      const video = peer.addTransceiver(standby, {
+        direction: "sendonly",
+        sendEncodings: [{ maxBitrate: 950000 }],
+      });
+      sender = video.sender;
+      const sdp = await localDescription(peer, await peer.createOffer());
+      const data = await signal("publish", {
+        sdp,
+        audio: audio.mid,
+        video: video.mid,
+      });
+      session = { session: data.session, ticket: data.ticket };
+      await peer.setRemoteDescription(data.description);
+      await switchVideo();
+      mic.textContent = "Mute microphone";
+      screen.disabled = !navigator.mediaDevices.getDisplayMedia;
+      camera.hidden = screen.hidden = mic.hidden = false;
+    } else {
+      const media = new MediaStream();
+      peer.ontrack = (event) => {
+        media.addTrack(event.track);
+        player.srcObject = media;
+      };
+      const data = await signal("watch");
+      await peer.setRemoteDescription(data.description);
+      const sdp = await localDescription(peer, await peer.createAnswer());
+      await signal("answer", {
+        session: data.session,
+        ticket: data.ticket,
+        sdp,
+      });
+      void player.play().catch(() => {
+        status.textContent = "Press play to watch the course.";
+      });
+    }
+    start.hidden = true;
+    leave.hidden = false;
+    leave.textContent = presenter ? "End broadcast" : "Leave";
+  } catch (error) {
+    end();
+    status.textContent = errorMessage(error);
+  }
+};
+leave.onclick = () => {
+  end();
+  status.textContent = "You left the classroom.";
+};
+window.addEventListener("pagehide", end);
+export {};

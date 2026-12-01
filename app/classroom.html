@@ -1,11 +1,4 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CNE classroom</title>
-<style>html,body,rtk-meeting{height:100%;width:100%;margin:0;display:block}body{font:1rem system-ui}body{display:flex;flex-direction:column}rtk-meeting{min-height:0;flex:1}p{padding:1rem}nav{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;padding:.5rem;background:#f3f7f7}nav[hidden]{display:none}button{font:inherit;padding:.5rem .8rem}#sharedScreen{width:100%;height:60%;flex:none;object-fit:contain;background:#12171c}#sharedScreen[hidden]{display:none}</style></head>
-<body><video id="sharedScreen" aria-label="Presenter’s shared screen" autoplay muted playsinline controls hidden></video><nav hidden aria-label="Presenter controls"><button id="camera">Turn camera on</button><button id="screen">Share screen</button><span id="mediaMessage" role="status"></span></nav><p id="status" role="status">Connecting to the classroom…</p>
-<script type="module">
-import { defineCustomElements } from "https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit-ui@2.1.0/loader/index.es2017.js";
-defineCustomElements();
-</script>
-<script src="https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit@2.1.0/dist/browser.js"></script>
-<script>/* CLASSROOM */</script>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CNE live classroom</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#142522;color:white;font:1rem system-ui;display:flex;flex-direction:column;height:100dvh}video{width:100%;min-height:0;flex:1;object-fit:contain;background:#101917}footer{padding:.8rem 1rem}p{margin:0 0 .6rem}nav{display:flex;gap:.5rem;flex-wrap:wrap}button{font:inherit;border:0;border-radius:.4rem;padding:.55rem .9rem;cursor:pointer}</style></head>
+<body><video autoplay playsinline controls aria-label="Course broadcast"></video><footer><p id="status" role="status"></p><nav><button id="start"></button><button id="mic" hidden>Mute microphone</button><button id="camera" hidden>Turn camera on</button><button id="screen" hidden>Share screen</button><button id="leave" hidden>Leave</button></nav></footer><script>/* CLASSROOM */</script></body></html>

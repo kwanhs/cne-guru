@@ -102,7 +102,16 @@ export async function courseApi(
     const row = courseKey.test(id) ? await store.read(owner, id) : null;
     if (!row || row.course.stage !== 1)
       return json({ error: "Open a live course first." }, 403);
-    return enterClassroom(db, config, owner, id, owner, true);
+    const raw = await request.text();
+    if (raw.length > 65536)
+      return json({ error: "Submission is too long." }, 413);
+    let signal;
+    try {
+      signal = JSON.parse(raw);
+    } catch {
+      return json({ error: "Invalid request." }, 400);
+    }
+    return enterClassroom(db, config, owner, id, owner, true, signal);
   }
   if (url.pathname.startsWith("/api/questions/"))
     return providerQuestions(
@@ -294,7 +303,7 @@ async function learnerApi(
       403,
     );
   const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > 8000)
+  if (new TextEncoder().encode(raw).length > 65536)
     return json({ error: "Submission is too long." }, 413);
   let body: unknown;
   try {
@@ -316,8 +325,11 @@ async function learnerApi(
       link.course_id,
       subject,
       false,
+      body,
     );
   }
+  if (new TextEncoder().encode(raw).length > 8000)
+    return json({ error: "Submission is too long." }, 413);
   const conflict = () =>
     json(
       {

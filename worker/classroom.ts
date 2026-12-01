@@ -1,9 +1,43 @@
 import type { CourseDatabase } from "./database.ts";
 
 export interface ClassroomConfig {
-  RTK_API_TOKEN?: string;
-  RTK_ACCOUNT_ID?: string;
-  RTK_APP_ID?: string;
+  SFU_APP_ID?: string;
+  SFU_APP_SECRET?: string;
+}
+
+interface Signal {
+  step?: string;
+  sdp?: string;
+  audio?: string;
+  video?: string;
+  session?: string;
+  ticket?: string;
+}
+
+const reply = (value: unknown, status = 200) =>
+  Response.json(value, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+
+// Bind follow-up negotiations to the authenticated user, course, role and session.
+async function ticket(secret: string, scope: string[]) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(JSON.stringify(scope)),
+  );
+  return Array.from(new Uint8Array(signature), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 export async function enterClassroom(
@@ -13,85 +47,135 @@ export async function enterClassroom(
   course: string,
   subject: string,
   presenter: boolean,
+  input: Signal,
 ) {
-  const reply = (value: unknown, status = 200) =>
-    Response.json(value, {
-      status,
-      headers: { "Cache-Control": "private, no-store" },
-    });
-  if (!config.RTK_API_TOKEN || !config.RTK_ACCOUNT_ID || !config.RTK_APP_ID)
-    return reply(
-      { error: "The browser classroom is awaiting Cloudflare configuration." },
-      503,
-    );
-  const base = `https://api.cloudflare.com/client/v4/accounts/${config.RTK_ACCOUNT_ID}/realtime/kit/${config.RTK_APP_ID}/meetings`;
-  async function post(path: string, body: unknown) {
-    const res = await fetch(base + path, {
-      method: "POST",
+  const secret = config.SFU_APP_SECRET;
+  if (!secret || !config.SFU_APP_ID)
+    return reply({ error: "The SFU is awaiting configuration." }, 503);
+  const invalid = () => reply({ error: "Invalid classroom negotiation." }, 400);
+  if (!input || typeof input !== "object") return invalid();
+  const base =
+    "https://rtc.live.cloudflare.com/v1/apps/" +
+    encodeURIComponent(config.SFU_APP_ID);
+  const scope = [
+    config.SFU_APP_ID,
+    owner,
+    course,
+    subject,
+    presenter ? "presenter" : "viewer",
+  ];
+  async function call(path: string, method: string, body?: unknown) {
+    const response = await fetch(base + path, {
+      method,
       headers: {
-        Authorization: "Bearer " + config.RTK_API_TOKEN,
+        Authorization: "Bearer " + secret,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw Error("RealtimeKit request failed");
-    const json = await res.json();
-    return json.data ?? json.result;
+    if (!response.ok) throw Error("SFU request failed");
+    const data = await response.json();
+    if (
+      data.errorCode ||
+      data.tracks?.some((t: { errorCode?: string }) => t.errorCode)
+    )
+      throw Error("SFU negotiation failed");
+    return data;
   }
-  const read = () =>
-    db
-      .prepare("SELECT meeting FROM classrooms WHERE owner=? AND course=?")
-      .bind(owner, course)
-      .first<{ meeting: string }>();
+  const validSdp =
+    typeof input.sdp === "string" &&
+    input.sdp.length < 60000 &&
+    input.sdp.startsWith("v=0");
   try {
-    let room = await read();
-    if (!room?.meeting && presenter) {
-      // Reserve creation before calling Cloudflare. A later request can reclaim an expired lease.
-      const lease = crypto.randomUUID();
-      const claim = await db
-        .prepare(
-          `INSERT INTO classrooms(owner,course,lease,started) VALUES(?,?,?,?)
-        ON CONFLICT(owner,course) DO UPDATE SET lease=excluded.lease,started=excluded.started
-        WHERE classrooms.meeting IS NULL AND classrooms.started < ?`,
-        )
-        .bind(owner, course, lease, Date.now(), Date.now() - 30000)
-        .run();
-      if (claim.meta.changes) {
-        const meeting = await post("", { title: "CNE classroom" });
-        if (typeof meeting.id !== "string") throw Error("Missing meeting ID");
+    if (input.step === "answer" || input.step === "end") {
+      const id = input.session;
+      if (
+        !id ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+        input.ticket !== (await ticket(secret, [...scope, id]))
+      )
+        return reply({ error: "Invalid session." }, 403);
+      if (input.step === "answer" && !presenter && validSdp)
+        await call("/sessions/" + id + "/renegotiate", "PUT", {
+          sessionDescription: { type: "answer", sdp: input.sdp },
+        });
+      else if (input.step === "end" && presenter)
         await db
           .prepare(
-            "UPDATE classrooms SET meeting=? WHERE owner=? AND course=? AND lease=?",
+            "DELETE FROM classrooms WHERE owner=? AND course=? AND meeting=?",
           )
-          .bind(meeting.id, owner, course, lease)
+          .bind(owner, course, "sfu:" + id)
           .run();
-      }
-      room = await read();
+      else return invalid();
+      return reply({ ok: true });
     }
-    if (!room?.meeting)
-      return reply(
-        {
-          error:
-            "The classroom is opening. Try again after the presenter opens it.",
-        },
-        409,
-      );
-    const participant = await post(
-      "/" + encodeURIComponent(room.meeting) + "/participants",
+    let tracks;
+    if (
+      presenter &&
+      input.step === "publish" &&
+      validSdp &&
+      typeof input.audio === "string" &&
+      typeof input.video === "string" &&
+      /^\d{1,5}$/.test(input.audio) &&
+      /^\d{1,5}$/.test(input.video) &&
+      input.audio !== input.video
+    ) {
+      tracks = [
+        { location: "local", mid: input.audio, trackName: "audio" },
+        { location: "local", mid: input.video, trackName: "video" },
+      ];
+    } else if (!presenter && input.step === "watch") {
+      const row = await db
+        .prepare("SELECT meeting FROM classrooms WHERE owner=? AND course=?")
+        .bind(owner, course)
+        .first<{ meeting: string }>();
+      if (!row?.meeting?.startsWith("sfu:"))
+        return reply({ error: "Waiting for the presenter to go live." }, 409);
+      tracks = ["audio", "video"].map((trackName) => ({
+        location: "remote",
+        sessionId: row.meeting.slice(4),
+        trackName,
+      }));
+    } else return invalid();
+
+    const { sessionId } = await call("/sessions/new", "POST");
+    if (
+      typeof sessionId !== "string" ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId)
+    )
+      throw Error("Invalid SFU session");
+    const result = await call(
+      "/sessions/" + sessionId + "/tracks/new",
+      "POST",
       {
-        name: presenter ? "Presenter" : "Participant",
-        custom_participant_id: subject,
-        preset_name: presenter ? "webinar_presenter" : "webinar_viewer",
-        token: { expires_on: new Date(Date.now() + 5 * 60000).toISOString() },
+        tracks,
+        ...(presenter && {
+          sessionDescription: { type: "offer", sdp: input.sdp },
+        }),
       },
     );
-    if (typeof participant.token !== "string")
-      throw Error("Missing participant token");
-    return reply({ token: participant.token });
+    if (
+      result.sessionDescription?.type !== (presenter ? "answer" : "offer") ||
+      !result.sessionDescription.sdp
+    )
+      throw Error("Missing SFU description");
+    if (presenter)
+      await db
+        .prepare(
+          `INSERT INTO classrooms(owner,course,meeting,lease,started) VALUES(?,?,?,'sfu',?)
+        ON CONFLICT(owner,course) DO UPDATE SET meeting=excluded.meeting,lease=excluded.lease,started=excluded.started`,
+        )
+        .bind(owner, course, "sfu:" + sessionId, Date.now())
+        .run();
+    return reply({
+      session: sessionId,
+      ticket: await ticket(secret, [...scope, sessionId]),
+      description: result.sessionDescription,
+    });
   } catch {
     return reply(
-      { error: "Cloudflare could not open the classroom. Please try again." },
+      { error: "The live connection is unavailable. Please reconnect." },
       503,
     );
   }

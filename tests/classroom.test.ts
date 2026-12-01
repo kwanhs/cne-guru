@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { binding } from "../scripts/sqlite.ts";
 import { enterClassroom } from "../worker/classroom.ts";
 
-test("concurrent presenters create one classroom and viewers receive a viewer token", async (t) => {
+test("SFU subscriptions use the course publisher and only their owner can answer", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec(
@@ -15,36 +15,56 @@ test("concurrent presenters create one classroom and viewers receive a viewer to
     ),
   );
   const db = binding(sqlite);
-  const config = {
-    RTK_API_TOKEN: "test",
-    RTK_ACCOUNT_ID: "account",
-    RTK_APP_ID: "app",
-  };
-  let meetingCount = 0;
+  let count = 0;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    if (url.endsWith("/meetings")) {
-      meetingCount++;
-      return Response.json({ data: { id: "meeting-one" } });
+    assert.equal(
+      new Headers(init.headers).get("Authorization"),
+      "Bearer secret",
+    );
+    if (url.endsWith("/sessions/new"))
+      return Response.json({ sessionId: "s" + ++count });
+    const body = JSON.parse(String(init.body));
+    if (url.endsWith("/renegotiate")) {
+      assert.equal(init.method, "PUT");
+      return Response.json({});
     }
-    assert.ok(url.endsWith("/meeting-one/participants"));
+    const publishing = body.tracks[0].location === "local";
+    if (!publishing)
+      assert.deepEqual(
+        body.tracks,
+        ["audio", "video"].map((trackName) => ({
+          location: "remote",
+          sessionId: "s1",
+          trackName,
+        })),
+      );
     return Response.json({
-      data: { token: JSON.parse(String(init.body)).preset_name },
+      sessionDescription: { type: publishing ? "answer" : "offer", sdp: "v=0" },
     });
   });
-  const enter = (host: boolean, course = "sample") =>
+  const enter = (
+    subject: string,
+    input: Parameters<typeof enterClassroom>[6],
+    course = "course",
+  ) =>
     enterClassroom(
       db,
-      config,
+      { SFU_APP_SECRET: "secret", SFU_APP_ID: "app" },
       "owner",
       course,
-      host ? "owner" : "learner",
-      host,
+      subject,
+      subject === "owner",
+      input,
     );
-  assert.equal((await enter(false)).status, 409);
-  const opening = await Promise.all([enter(true), enter(true)]);
-  assert.ok(opening.some((r) => r.status === 200));
-  assert.equal((await (await enter(true)).json()).token, "webinar_presenter");
-  assert.equal((await (await enter(false)).json()).token, "webinar_viewer");
-  assert.equal((await enter(false, "other")).status, 409);
-  assert.equal(meetingCount, 1);
+  const publish = { step: "publish", sdp: "v=0", audio: "0", video: "1" };
+  assert.equal((await enter("viewer", publish)).status, 400);
+  assert.equal((await enter("viewer", { step: "watch" })).status, 409);
+  const host = await (await enter("owner", publish)).json();
+  assert.equal((await enter("viewer", { step: "watch" }, "other")).status, 409);
+  const viewer = await (await enter("viewer", { step: "watch" })).json();
+  const answer = { ...viewer, step: "answer", sdp: "v=0" };
+  assert.equal((await enter("other", answer)).status, 403);
+  assert.equal((await enter("viewer", answer)).status, 200);
+  assert.equal((await enter("owner", { ...host, step: "end" })).status, 200);
+  assert.equal((await enter("viewer", { step: "watch" })).status, 409);
 });
