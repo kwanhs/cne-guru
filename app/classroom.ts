@@ -1,8 +1,81 @@
+interface LocalMedia {
+  roomJoined: boolean;
+  videoEnabled: boolean;
+  screenShareEnabled: boolean;
+  enableVideo(): Promise<void>;
+  disableVideo(): Promise<void>;
+  enableScreenShare(): Promise<void>;
+  disableScreenShare(): Promise<void>;
+  on(event: string, listener: () => void): void;
+}
+
+function presenterControls(self: LocalMedia) {
+  const bar = document.querySelector("nav")!;
+  const camera = document.querySelector<HTMLButtonElement>("#camera")!;
+  const screen = document.querySelector<HTMLButtonElement>("#screen")!;
+  const message = document.getElementById("mediaMessage")!;
+  const supportsShare =
+    typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  function sync() {
+    bar.hidden = !self.roomJoined;
+    camera.textContent = self.videoEnabled
+      ? "Turn camera off"
+      : "Turn camera on";
+    screen.textContent = self.screenShareEnabled
+      ? "Stop sharing"
+      : "Share screen";
+    if (!supportsShare) {
+      screen.disabled = true;
+      message.textContent =
+        "To share slides, open the presenter classroom in a desktop browser that supports screen sharing.";
+    }
+  }
+  async function toggle(
+    button: HTMLButtonElement,
+    action: () => Promise<void>,
+    hint: string,
+  ) {
+    button.disabled = true;
+    message.textContent = "";
+    try {
+      await action();
+    } catch (error) {
+      message.textContent =
+        hint + (error instanceof Error ? " " + error.message : "");
+    } finally {
+      button.disabled = false;
+      sync();
+    }
+  }
+  camera.onclick = () =>
+    toggle(
+      camera,
+      () => (self.videoEnabled ? self.disableVideo() : self.enableVideo()),
+      "Check camera access in your browser and device settings.",
+    );
+  screen.onclick = () =>
+    toggle(
+      screen,
+      () =>
+        self.screenShareEnabled
+          ? self.disableScreenShare()
+          : self.enableScreenShare(),
+      "Select a tab, window or screen in the browser picker and allow sharing.",
+    );
+  for (const event of [
+    "roomJoined",
+    "roomLeft",
+    "videoUpdate",
+    "screenShareUpdate",
+  ])
+    self.on(event, sync);
+  sync();
+}
 declare const RealtimeKitClient: {
   init(options: {
     authToken: string;
     defaults: { audio: boolean; video: boolean };
-  }): Promise<{ leave(): Promise<void> }>;
+  }): Promise<{ self: LocalMedia; leave(): Promise<void> }>;
 };
 async function openRoom() {
   const status = document.getElementById("status")!;
@@ -31,13 +104,14 @@ async function openRoom() {
     ]);
     const meeting = await RealtimeKitClient.init({
       authToken: data.token,
-      defaults: { audio: false, video: false },
+      defaults: { audio: false, video: !learner },
     });
     const ui = Object.assign(document.createElement("rtk-meeting"), {
       meeting,
       showSetupScreen: true,
       mode: "fill",
     });
+    if (!learner) presenterControls(meeting.self);
     status.replaceWith(ui);
     window.addEventListener(
       "pagehide",

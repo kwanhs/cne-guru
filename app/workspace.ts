@@ -490,7 +490,7 @@ function overview() {
     )}</section>`;
   if (s === 1 && !fileDemo)
     h +=
-      button("Open presenter classroom", "classroom") +
+      `<a class="button" href="/classroom#course=${encodeURIComponent(courseId)}" target="_blank" rel="noopener">Open presenter classroom</a>` +
       '<section class="section"><h2>Participant questions</h2><div id="liveQueue" aria-live="polite">Loading questions…</div></section>';
   if (stage.next)
     h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
