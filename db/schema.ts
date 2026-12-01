@@ -59,3 +59,15 @@ export const liveQuestions = sqliteTable(
   },
   (t) => [index("live_questions_course").on(t.owner, t.course, t.created)],
 );
+
+export const classrooms = sqliteTable(
+  "classrooms",
+  {
+    owner: text("owner").notNull(),
+    course: text("course").notNull(),
+    meeting: text("meeting"),
+    lease: text("lease").notNull(),
+    started: integer("started").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.course] })],
+);

@@ -992,3 +992,4 @@ footer {
 .live-question p {
   white-space: pre-wrap;
 }
+.classroom-frame { width: 100%; height: min(75vh, 48rem); border: 0; }

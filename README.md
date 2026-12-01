@@ -29,3 +29,9 @@ New accounts use email and password. Email verification and password reset requi
 The app restricts access to the live room by enrolment. The embedded video uses Cloudflare Stream's shareable playback URL. Configure allowed origins for your course domain in Stream. This integration requires playback with signed URLs disabled. It does not measure viewing time for attendance credit.
 
 Apply `drizzle/0003_live_questions.sql` after the existing D1 migrations before running the updated Worker. Question rows store plain text with course ownership, submission time and answered status. They do not store a participant identity. The GPT-hosted workspace is retired. GitHub is the source for development.
+
+## Browser classroom
+
+During the live stage, the course owner selects **Open presenter classroom** and enrolled learners select **Join classroom**. The presenter can enable their microphone and camera and share a screen. Written questions continue in the course page. The webinar presenter and viewer roles are assigned server-side. Joining requires an authenticated course account.
+
+Configure the Worker variables `RTK_ACCOUNT_ID` and `RTK_APP_ID`, and the Worker secret `RTK_API_TOKEN` with RealtimeKit Write access to the selected Cloudflare account. Apply `drizzle/0004_classrooms.sql` to D1. The classroom uses the RealtimeKit `webinar_presenter` and `webinar_viewer` presets. Each course creates its room on first presenter access. Use the meeting controls to end the call before moving the course to evaluation.

@@ -490,6 +490,7 @@ function overview() {
     )}</section>`;
   if (s === 1 && !fileDemo)
     h +=
+      button("Open presenter classroom", "classroom") +
       '<section class="section"><h2>Participant questions</h2><div id="liveQueue" aria-live="polite">Loading questions…</div></section>';
   if (stage.next)
     h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
@@ -620,7 +621,7 @@ function participantScreen() {
   if (page === "register")
     return `<form id="registration" class="formcard"><h2>Register for this course</h2><label>Full name for your certificate<input required maxlength="160" name="name" autocomplete="name"></label><label>Email address<input type="email" required maxlength="254" name="email" autocomplete="email" ${learnerToken ? `readonly value="${esc(viewer)}"` : ""}></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(course.instructions)}</div><button class="primary">Register</button></form>`;
   if (page === "live")
-    return `<div class="public"><h2>The teaching session is live</h2>${validPlayer(course.streamPlayer) ? `<iframe class="stream-player" src="${esc(course.streamPlayer)}" title="Live course broadcast" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>` : ""}${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : course.streamPlayer ? "" : "<p>Waiting for the provider to add the broadcast link.</p>"}<p class="muted">The evaluation opens when the provider ends the session.</p></div>${learnerToken ? `<form id="liveQuestion" class="formcard"><label>Ask the presenter a question<textarea name="question" required maxlength="600"></textarea></label><button class="primary">Send question</button><p role="status"></p></form>` : ""}`;
+    return `<div class="public"><h2>The teaching session is live</h2>${learnerToken ? button("Join classroom", "classroom") : ""}${validPlayer(course.streamPlayer) ? `<iframe class="stream-player" src="${esc(course.streamPlayer)}" title="Live course broadcast" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>` : ""}${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : course.streamPlayer ? "" : ""}<p class="muted">The evaluation opens when the provider ends the session.</p></div>${learnerToken ? `<form id="liveQuestion" class="formcard"><label>Ask the presenter a question<textarea name="question" required maxlength="600"></textarea></label><button class="primary">Send question</button><p role="status"></p></form>` : ""}`;
   if (!who)
     return `<p class="empty">This course has no participant records to preview.</p>`;
   if (page === "evaluation")
@@ -747,6 +748,19 @@ async function handleAction(el: HTMLElement) {
     return;
   }
   if (working || !course) return;
+  if (act === "classroom") {
+    const frame = document.createElement("iframe");
+    frame.title = "CNE live classroom";
+    frame.allow = "camera; microphone; display-capture; fullscreen; autoplay";
+    frame.className = "classroom-frame";
+    frame.src =
+      "/classroom#" +
+      new URLSearchParams(
+        learnerToken ? { join: learnerToken } : { course: courseId },
+      );
+    el.replaceWith(frame);
+    return;
+  }
   if (learnerToken && act !== "print") return;
   switch (act) {
     case "answered":

@@ -1,3 +1,4 @@
+import { enterClassroom, type ClassroomConfig } from "./classroom.ts";
 import { validPlayer } from "../shared/stream.ts";
 import type { Course, LearnerView, Participant } from "../shared/course.ts";
 import type { CourseStore } from "./store.ts";
@@ -87,12 +88,22 @@ function validCourse(c: unknown): c is Course {
 export async function courseApi(
   request: Request,
   store: CourseStore,
+  config: ClassroomConfig = {},
 ): Promise<Response> {
   const db = store.db;
   const url = new URL(request.url);
   const owner = request.headers.get("oai-authenticated-user-id");
   if (!owner)
     return json({ error: "Sign in to open your course workspace." }, 401);
+  if (url.pathname.startsWith("/api/classroom/")) {
+    if (request.method !== "POST" || !originWrite(request))
+      return json({ error: "Use the course workspace." }, 403);
+    const id = url.pathname.slice("/api/classroom/".length);
+    const row = courseKey.test(id) ? await store.read(owner, id) : null;
+    if (!row || row.course.stage !== 1)
+      return json({ error: "Open a live course first." }, 403);
+    return enterClassroom(db, config, owner, id, owner, true);
+  }
   if (url.pathname.startsWith("/api/questions/"))
     return providerQuestions(
       request,
@@ -113,6 +124,7 @@ export async function courseApi(
       store,
       owner,
       url.pathname.slice("/api/join/".length),
+      config,
     );
   const id = url.pathname.slice("/api/courses/".length);
   if (url.pathname === "/api/courses" && request.method === "GET") {
@@ -247,6 +259,7 @@ async function learnerApi(
   store: CourseStore,
   subject: string,
   token: string,
+  config: ClassroomConfig,
 ) {
   if (
     !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(
@@ -287,6 +300,24 @@ async function learnerApi(
   try {
     body = JSON.parse(raw);
   } catch {}
+  if (record(body) && body.action === "classroom") {
+    if (!person || course.stage !== 1)
+      return json(
+        {
+          error:
+            "The classroom is available to enrolled participants during the live session.",
+        },
+        403,
+      );
+    return enterClassroom(
+      store.db,
+      config,
+      link.owner_id,
+      link.course_id,
+      subject,
+      false,
+    );
+  }
   const conflict = () =>
     json(
       {

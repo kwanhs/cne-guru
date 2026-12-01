@@ -1,10 +1,12 @@
+import classroom from "../dist/classroom.html";
 import html from "../dist/index.html";
 import { courseApi } from "./api.ts";
 import type { CourseDatabase } from "./database.ts";
 import { ParticipantCipher } from "./crypto.ts";
 import { CourseStore, CourseSizeError } from "./store.ts";
 import { Auth } from "./auth.ts";
-export interface Env {
+import type { ClassroomConfig } from "./classroom.ts";
+export interface Env extends ClassroomConfig {
   DB: CourseDatabase;
   PARTICIPANT_ENCRYPTION_KEY: string;
   ACCOUNT_LOOKUP_KEY: string;
@@ -13,6 +15,15 @@ export interface Env {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
+    if (path === "/classroom" && request.method === "GET")
+      return new Response(classroom, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "frame-ancestors 'self'",
+        },
+      });
     if (path.startsWith("/api/")) {
       try {
         const cipher = new ParticipantCipher(env.PARTICIPANT_ENCRYPTION_KEY);
@@ -31,7 +42,8 @@ export default {
           );
         }
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
-        if(path==='/api/auth/me' && request.method==='GET')await store.migrateAll();
+        if (path === "/api/auth/me" && request.method === "GET")
+          await store.migrateAll();
         if (path.startsWith("/api/auth/")) return await auth.handle(request);
         const identity = await auth.identity(request);
         if (!identity)
@@ -43,7 +55,7 @@ export default {
         headers.set("oai-authenticated-user-id", identity.id);
         headers.set("oai-authenticated-user-email", identity.email);
         headers.set("cne-email-verified", String(identity.verified));
-        return await courseApi(new Request(request, { headers }), store);
+        return await courseApi(new Request(request, { headers }), store, env);
       } catch (error) {
         if (error instanceof CourseSizeError)
           return Response.json(

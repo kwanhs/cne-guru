@@ -19,6 +19,20 @@ export async function build() {
     .replace("/* APPLICATION */", () => client.outputFiles[0].text);
   await mkdir("dist/.openai", { recursive: true });
   await writeFile("dist/index.html", html);
+  const classroom = await bundle({
+    entryPoints: ["app/classroom.ts"],
+    bundle: true,
+    format: "iife",
+    write: false,
+    target: "es2022",
+  });
+  await writeFile(
+    "dist/classroom.html",
+    (await readFile("app/classroom.html", "utf8")).replace(
+      "/* CLASSROOM */",
+      () => classroom.outputFiles[0].text,
+    ),
+  );
   await Promise.all([
     bundle({
       entryPoints: ["worker/index.ts"],
