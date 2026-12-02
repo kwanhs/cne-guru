@@ -18,6 +18,7 @@ test("separate credentials and sessions; only a superadmin can provision workspa
     cipher = new ParticipantCipher(secret);
   const learner = new Auth(people, cipher, secret),
     workspace = new Auth(staff, cipher, secret, { learnerDb: people });
+  const directory = memory("../db/organisations.sql");
   const origin = "https://pilot.test",
     email = "nurse@example.test",
     password = "a long test password";
@@ -35,6 +36,7 @@ test("separate credentials and sessions; only a superadmin can provision workspa
     workspaceAccess(
       req("/api/workspace-auth/" + action, data, cookie),
       workspace,
+      directory,
     );
   const session = (r: Response) => r.headers.get("Set-Cookie")!.split(";")[0];
   const signup = await learner.handle(
@@ -63,8 +65,15 @@ test("separate credentials and sessions; only a superadmin can provision workspa
   const admin = session(
     await act("activate", { email: adminEmail, password, invite }),
   );
+  const org = await (
+    await act("organisations", { name: "Test organisation" }, admin)
+  ).json();
   const invited = await (
-    await act("invitations", { email, role: "superadmin" }, admin)
+    await act(
+      "invitations",
+      { email, role: "superadmin", organisation: org.id },
+      admin,
+    )
   ).json();
   const token = invited.path.split("=")[1];
   assert.equal(

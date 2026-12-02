@@ -47,3 +47,9 @@ Create one Cloudflare Realtime SFU application and set the Worker variable `SFU_
 Learners sign in at `/` or through a personal course invitation. Staff use `/workspace/login`. Staff passwords, sessions and invitations are stored in a separate D1 database bound as `WORKSPACE_DB`. Initialize it with `db/workspace-access.sql`. A learner email and password grant learner access only. Existing course ownership is retained when a superadmin invites the same email to activate a workspace account.
 
 The Cloudflare operator bootstraps the first superadmin by running `pnpm exec tsx scripts/bootstrap-workspace.ts <email>`, applying the printed SQL to the new workspace database and privately delivering the activation link if the insert succeeded. Later workspace accounts are created through **Workspace accounts** by an authenticated superadmin. The named staff member has 24 hours to choose their own password. Protect activation links like passwords.
+
+## Organisation workspaces and course enrolment
+
+Bind a separate D1 directory as `ORG_DB` and initialize it with `db/organisations.sql`. Superadmins create organisations and assign workspace administrator accounts. Workspace administrators share the course list of their assigned organisation and can edit its name in Organisation settings. Existing workspace administrators keep their previous course ownership key when first assigned a legacy organisation.
+
+During enrolment, the organiser can copy **Get enrolment link** from the course overview. Learners sign in and confirm enrolment. Their courses then appear in **Your courses**. An **individual webinar link** is tied to the enrolled learner's email and account. For preloaded rosters, the organiser can copy that link under **Participants** to connect the intended account.

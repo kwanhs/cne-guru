@@ -19,16 +19,14 @@
     </header>
     <div class="layout">
       <aside hidden>
-        <div class="navlabel">Course workspace</div>
-        <div class="coursemenu">
-          <label class="selectcourse"
-            ><select
-              id="courses"
-              aria-label="Choose course"
-              disabled
-            ></select></label
-          ><button id="newCourse" class="navbtn" disabled>New course</button>
+        <div id="orgnav">
+          <div class="navlabel" id="orgName">Organisation</div>
+          <nav aria-label="Organisation">
+            <a href="/workspace">Courses</a
+            ><a href="/workspace/settings">Organisation settings</a>
+          </nav>
         </div>
+        <button id="newCourse" class="navbtn" hidden>New course</button>
         <div class="navlabel" id="navtitle">Course administration</div>
         <nav id="nav" aria-label="Course navigation"></nav>
       </aside>

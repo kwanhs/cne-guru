@@ -22,6 +22,7 @@ interface Sealed {
 }
 interface StoredCourse extends Omit<Course, "people"> {
   people: { id: string; fields: Record<string, Sealed> }[];
+  enrolmentKeys?: string[];
   encryption: 1;
 }
 export class ParticipantCipher {
@@ -81,6 +82,13 @@ export class ParticipantCipher {
     );
     return JSON.stringify({
       ...course,
+      enrolmentKeys: await Promise.all(
+        [
+          ...new Set(
+            course.people.flatMap((p) => (p.learnerId ? [p.learnerId] : [])),
+          ),
+        ].map(digest),
+      ),
       encryption: 1,
       people,
     } satisfies StoredCourse);
@@ -114,7 +122,7 @@ export class ParticipantCipher {
         ),
       ),
     );
-    const { encryption, ...course } = stored;
+    const { encryption, enrolmentKeys, ...course } = stored;
     return { ...course, people } as Course;
   }
 }

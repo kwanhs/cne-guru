@@ -377,7 +377,7 @@ async function learnerApi(
   const link = await readInvitation(store, token);
   if (!link)
     return json(
-      { error: "Ask the provider for your personal invitation link." },
+      { error: "Ask the organiser for your individual webinar link." },
       403,
     );
   if (link.email !== email)

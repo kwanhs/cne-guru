@@ -7,6 +7,7 @@ export const workspacePage = [
   "/workspace",
   "/workspace/login",
   "/workspace/accounts",
+  "/workspace/settings",
 ].includes(location.pathname);
 const main = () => document.querySelector<HTMLElement>("#main")!;
 async function api(path: string, body?: Record<string, string>) {
@@ -56,9 +57,14 @@ export async function requireAccount(): Promise<void> {
     if (workspacePage) {
       const access = await api("access");
       if (access.role === "superadmin") {
+        document.querySelector("aside")!.hidden = true;
+        if (location.pathname !== "/workspace/accounts") {
+          location.replace("/workspace/accounts");
+          await new Promise<void>(() => {});
+        }
         const link = document.createElement("a");
         link.href = "/workspace/accounts";
-        link.textContent = "Workspace accounts";
+        link.textContent = "Organisation administration";
         bar.append(link);
       }
       if (location.pathname === "/workspace/login")
@@ -107,7 +113,7 @@ export async function requireAccount(): Promise<void> {
       );
     let register = !!invite;
     const show = () => {
-      main().innerHTML = `<section class="formcard"><h1>${workspacePage ? (invite ? "Activate workspace account" : "Workspace sign in") : register ? "Create learner account" : "Learner sign in"}</h1><p>${register ? "Use the email address on your invitation." : workspacePage ? "Enter your workspace credentials." : "Sign in to take part in your course."}</p><form id="accountForm"><label>Email address<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Password<input type="password" name="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'minlength="12"' : ""} maxlength="256" required></label>${register ? '<p class="small muted">Use at least 12 characters. Use your registered course email address.</p><label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label>' : ""}<p id="authError" role="alert"></p><button class="primary">${register ? "Create account" : "Sign in"}</button></form><p><button id="switchAccount" class="linklike">${register ? "Already registered? Sign in" : "Create an account"}</button></p></section>`;
+      main().innerHTML = `<section class="formcard"><h1>${workspacePage ? (invite ? "Activate workspace account" : "Workspace sign in") : register ? "Create learner account" : "Learner sign in"}</h1><p>${register ? "Use your course registration email." : workspacePage ? "Enter your workspace credentials." : "Sign in to take part in your course."}</p><form id="accountForm"><label>Email address<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Password<input type="password" name="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'minlength="12"' : ""} maxlength="256" required></label>${register ? '<p class="small muted">Use at least 12 characters. Use your registered course email address.</p><label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label>' : ""}<p id="authError" role="alert"></p><button class="primary">${register ? "Create account" : "Sign in"}</button></form><p><button id="switchAccount" class="linklike">${register ? "Already registered? Sign in" : "Create an account"}</button></p></section>`;
       const change =
         document.querySelector<HTMLButtonElement>("#switchAccount")!;
       change.hidden = workspacePage;
@@ -163,8 +169,37 @@ export async function workspaceAccounts() {
     return;
   }
   box.innerHTML =
-    '<section class="formcard"><a href="/workspace">Course workspace</a><h1>Create workspace account</h1><form><label>Staff email address<input type="email" name="email" required maxlength="254"></label><button>Create activation link</button><p role="status"></p><label hidden>Personal activation link<input readonly></label></form></section>';
-  const form = box.querySelector("form")!;
+    '<section class="formcard"><h1>Organisation administration</h1><form id="createOrg"><label>New organisation name<input name="name" maxlength="160" required></label><button>Create organisation</button><p role="status"></p></form><h2>Invite workspace administrator</h2><form id="inviteAdmin"><label>Organisation<select required name="organisation"></select></label><label>Staff email address<input type="email" name="email" required maxlength="254"></label><button>Create activation link</button><p role="status"></p><label hidden>Personal activation link<input readonly></label></form></section>';
+  const form = box.querySelector<HTMLFormElement>("#inviteAdmin")!;
+  const organisations = form.querySelector("select")!;
+  async function refresh() {
+    const rows = (await api("organisations")) as { id: string; name: string }[];
+    organisations.replaceChildren(...rows.map((o) => new Option(o.name, o.id)));
+  }
+  await refresh();
+  const create = box.querySelector<HTMLFormElement>("#createOrg")!;
+  create.onsubmit = async (e) => {
+    e.preventDefault();
+    const submit = create.querySelector("button")!;
+    submit.disabled = true;
+    try {
+      const org = await api("organisations", {
+        name: String(new FormData(create).get("name")),
+      });
+      await refresh();
+      organisations.value = org.id;
+      create.reset();
+      create.querySelector("p")!.textContent = "Organisation created.";
+    } catch (error) {
+      create.querySelector("p")!.textContent =
+        error instanceof Error
+          ? error.message
+          : "Unable to create organisation.";
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
   form.onsubmit = async (event) => {
     event.preventDefault();
     const button = form.querySelector("button")!,
@@ -176,6 +211,7 @@ export async function workspaceAccounts() {
     try {
       const data = await api("invitations", {
         email: String(new FormData(form).get("email")),
+        organisation: organisations.value,
       });
       output.value = new URL(data.path, location.origin).href;
       output.parentElement!.hidden = false;

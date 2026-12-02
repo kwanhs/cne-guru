@@ -1,3 +1,5 @@
+import { enrol, myCourses, enrolmentLink } from "./enrolment.ts";
+import { organisation, organisationSettings } from "./organisations.ts";
 import { workspaceAccess } from "./workspace-access.ts";
 import { getProfile, createProfile } from "./credentials.ts";
 import classroom from "../dist/classroom.html";
@@ -10,6 +12,7 @@ import { Auth } from "./auth.ts";
 import type { ClassroomConfig } from "./classroom.ts";
 export interface Env extends ClassroomConfig {
   DB: CourseDatabase;
+  ORG_DB: CourseDatabase;
   WORKSPACE_DB: CourseDatabase;
   CREDENTIALS_DB: CourseDatabase;
   QUESTIONS_DB: CourseDatabase;
@@ -54,11 +57,13 @@ export default {
           { learnerDb: env.DB },
         );
         if (path.startsWith("/api/workspace-auth/"))
-          return workspaceAccess(request, staff);
+          return workspaceAccess(request, staff, env.ORG_DB);
         if (path.startsWith("/api/auth/") && path !== "/api/auth/profile")
           return auth.handle(request);
         const learner =
           path === "/api/auth/profile" ||
+          path === "/api/my-courses" ||
+          path.startsWith("/api/enrol/") ||
           path.startsWith("/api/join/") ||
           path.startsWith("/api/my-questions/");
         const identity = await (learner ? auth : staff).identity(request);
@@ -82,8 +87,44 @@ export default {
             { error: "Complete your professional profile first." },
             { status: 403 },
           );
+        if (path === "/api/my-courses" && request.method === "GET")
+          return myCourses(request, store, identity);
+        if (path.startsWith("/api/enrol/") && profile)
+          return enrol(
+            request,
+            store,
+            identity,
+            profile,
+            path.slice("/api/enrol/".length),
+          );
+        let owner = identity.id;
+        if (!learner) {
+          const account = await staff.db
+            .prepare("SELECT role FROM accounts WHERE id=?")
+            .bind(identity.id)
+            .first<{ role: string }>();
+          if (account?.role !== "workspace")
+            return Response.json(
+              {
+                error:
+                  "An organisation workspace administrator account is required.",
+              },
+              { status: 403 },
+            );
+          const org = await organisation(env.ORG_DB, staff, identity);
+          owner = org.id;
+          if (path === "/api/organisation")
+            return organisationSettings(request, env.ORG_DB, org);
+          if (path.startsWith("/api/enrolment-links/"))
+            return enrolmentLink(
+              request,
+              store,
+              owner,
+              path.slice("/api/enrolment-links/".length),
+            );
+        }
         const headers = new Headers(request.headers);
-        headers.set("oai-authenticated-user-id", identity.id);
+        headers.set("oai-authenticated-user-id", owner);
         headers.set("oai-authenticated-user-email", identity.email);
         headers.set("cne-email-verified", String(identity.verified));
         return await courseApi(new Request(request, { headers }), store, {
@@ -106,7 +147,9 @@ export default {
       }
     }
     if (
-      (path === "/workspace/accounts" ||
+      (path === "/workspace/settings" ||
+        path.startsWith("/enrol/") ||
+        path === "/workspace/accounts" ||
         path === "/workspace/login" ||
         path === "/workspace" ||
         path === "/" ||

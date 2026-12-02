@@ -43,6 +43,8 @@ const workspaceAccess = new DatabaseSync(
   ".sites-runtime/workspace-access.sqlite",
 );
 workspaceAccess.exec(readFileSync("db/workspace-access.sql", "utf8"));
+const orgDb = new DatabaseSync(".sites-runtime/organisations.sqlite");
+orgDb.exec(readFileSync("db/organisations.sql", "utf8"));
 const secretPath = ".sites-runtime/secrets.json";
 if (!existsSync(secretPath))
   writeFileSync(
@@ -92,6 +94,7 @@ http
         {
           DB: db,
           WORKSPACE_DB: binding(workspaceAccess),
+          ORG_DB: binding(orgDb),
           QUESTIONS_DB: binding(questions),
           CREDENTIALS_DB: binding(credentials),
           ...secrets,

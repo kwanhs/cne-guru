@@ -240,16 +240,7 @@ async function putCourse(
   return saved;
 }
 function listOptions() {
-  if (!catalog.some((k) => k.id === "sample"))
-    catalog.unshift({ id: "sample", title: sampleTitle });
-  $<HTMLSelectElement>("#courses").innerHTML = catalog
-    .map(
-      (x) =>
-        `<option value="${esc(x.id)}" ${x.id === courseId ? "selected" : ""}>${esc(x.title)}${x.id === "sample" ? " (sample)" : ""}</option>`,
-    )
-    .join("");
-  $<HTMLSelectElement>("#courses").disabled = false;
-  $<HTMLButtonElement>("#newCourse").disabled = false;
+  $("#newCourse").hidden = false;
 }
 function fail(message: string) {
   $("#main").innerHTML =
@@ -264,6 +255,7 @@ async function loadCourse(id: string, hash = "overview") {
     if (epoch !== courseEpoch) return;
     if (!saved && id !== "sample")
       throw Error("This course could not be found in your workspace.");
+    $("#navtitle").hidden = false;
     courseId = id;
     course = saved?.course || initialCourse(sampleTitle, true);
     rev = saved?.revision || 0;
@@ -510,7 +502,7 @@ function overview() {
             ? [issued, "Certificates released"]
             : [ev, "Evaluations received"],
         ],
-  )}<div class="actions">${stage.tools.map(pageButton).join("")}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
+  )}<div class="actions">${stage.tools.map(pageButton).join("")}${s === 0 && !fileDemo ? button("Get enrolment link", "enrolmentLink") : ""}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
   if (!s)
     h += `<section class="section"><h2>Enrolment roster</h2>${table(
       ["Participant", "Payment"],
@@ -552,10 +544,10 @@ function rosterRows() {
   const rows = filtered.slice(rosterPage * size, (rosterPage + 1) * size);
   return (
     table(
-      ["Participant", "Payment", "Personal invitation"],
+      ["Participant", "Payment", "Individual webinar link"],
       rows.map(
         (p) =>
-          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td><td>${!fileDemo ? button("Get personal link", "participantLink", "", `data-email="${esc(p.email)}"`) : ""}</td></tr>`,
+          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td><td>${!fileDemo ? button("Get webinar link", "participantLink", "", `data-email="${esc(p.email)}"`) : ""}</td></tr>`,
       ),
       "No participants match this search.",
     ) + pager(filtered.length, rosterPage, "roster")
@@ -828,12 +820,14 @@ async function handleAction(el: HTMLElement) {
         toast(errorMessage(error));
       }
       break;
+    case "enrolmentLink":
     case "participantLink": {
+      const enrolment = act === "enrolmentLink";
       if (!rev && !(await save(() => {}))) break;
       setBusy(true);
       try {
         const { path } = await request<{ path: string }>(
-          "/api/links/" + courseId,
+          (enrolment ? "/api/enrolment-links/" : "/api/links/") + courseId,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -842,8 +836,8 @@ async function handleAction(el: HTMLElement) {
         );
         const url = new URL(path, location.origin).href;
         dialog(
-          "Participant course link",
-          `<p>Send this personal link to ${esc(email)}. They must sign in with that address.</p><label>Personal link<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          enrolment ? "Course enrolment link" : "Individual webinar link",
+          `<p>${enrolment ? "Share this link so learners can enrol while registration is open." : "Send this webinar link only to " + esc(email) + ". They must sign in with that address."}</p><label>${enrolment ? "Enrolment link" : "Webinar link"}<input id="participantURL" value="${esc(url)}" readonly></label>`,
           "Copy link",
           async () => {
             try {
@@ -1240,8 +1234,6 @@ $<HTMLFormElement>("#dialogform").onsubmit = async (e) => {
 $("#cancel").onclick = () => $<HTMLDialogElement>("#dialog").close();
 $("#mode").onclick = () =>
   go(view === "provider" ? steps[course.stage].participant : "overview");
-$<HTMLSelectElement>("#courses").onchange = () =>
-  loadCourse($<HTMLSelectElement>("#courses").value);
 $<HTMLButtonElement>("#newCourse").onclick = () =>
   dialog(
     "Create a course",
@@ -1313,7 +1305,7 @@ async function loadLearner(submission?: Record<string, string>) {
     page = steps[course.stage].participant;
     $("#courseStatus").textContent = "Participant";
     $("#main").innerHTML =
-      `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
+      `<a class="back-courses" href="/">Your courses</a><header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
     void refreshMyQuestions();
     $("#refreshCourse").onclick = () => loadLearner();
   } catch (e) {
@@ -1326,6 +1318,67 @@ async function loadLearner(submission?: Record<string, string>) {
   } finally {
     setBusy(false);
   }
+}
+async function learnerHome() {
+  const main = $("#main");
+  if (location.pathname.startsWith("/enrol/")) {
+    const endpoint =
+      "/api/enrol/" + encodeURIComponent(location.pathname.slice(7));
+    const detail = await request<{ title: string; open: boolean }>(endpoint);
+    main.innerHTML = `<a href="/">Your courses</a><h1>${esc(detail.title)}</h1>${detail.open ? '<button id="enrolNow" class="primary">Enrol in this course</button>' : "<p>Enrolment has closed.</p>"}<p role="status"></p>`;
+    const enrol = main.querySelector<HTMLButtonElement>("#enrolNow");
+    if (enrol)
+      enrol.onclick = async () => {
+        enrol.disabled = true;
+        try {
+          const r = await request<{ path: string }>(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          });
+          location.assign(r.path);
+        } catch (e) {
+          main.querySelector('[role="status"]')!.textContent = errorMessage(e);
+          enrol.disabled = false;
+        }
+      };
+    return;
+  }
+  main.innerHTML =
+    '<h1>Your courses</h1><section id="enrolledList" aria-live="polite">Loading courses…</section><form class="formcard" id="openEnrol"><label>Course enrolment link<input type="url" required name="link" placeholder="Paste the link from your organiser"></label><button>Open enrolment</button><p role="status"></p></form>';
+  const form = $<HTMLFormElement>("#openEnrol");
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    try {
+      const link = new URL(String(new FormData(form).get("link")));
+      if (
+        link.origin !== location.origin ||
+        !/^\/enrol\/[a-f0-9-]{36}$/.test(link.pathname)
+      )
+        throw Error();
+      location.assign(link.pathname);
+    } catch {
+      form.querySelector("p")!.textContent =
+        "Enter a course enrolment link from this site.";
+    }
+  };
+  let query = "",
+    html = "";
+  do {
+    const data = await request<{
+      items: { title: string; path: string; stage: number; date: string }[];
+      next: Record<string, string> | null;
+    }>("/api/my-courses" + query);
+    html += data.items
+      .map(
+        (c) =>
+          `<article class="course-item"><h2>${esc(c.title)}</h2><p>${esc(c.date.replace("T", " "))} HKT · ${esc(steps[c.stage].title)}</p><a href="${esc(c.path)}">${c.stage === 1 ? "Open individual webinar link" : "Open course"}</a></article>`,
+      )
+      .join("");
+    query = data.next ? "?" + new URLSearchParams(data.next) : "";
+  } while (query);
+  $("#enrolledList").innerHTML =
+    html || "<p>You have no enrolled courses yet.</p>";
 }
 async function start() {
   try {
@@ -1341,8 +1394,7 @@ async function start() {
   if (!fileDemo && !workspacePage && !learnerToken) {
     document.body.classList.add("learner");
     $("aside").hidden = true;
-    $("#main").innerHTML =
-      "<h1>Your courses</h1><p>Open your personal course invitation to join a class or view your certificate.</p>";
+    await learnerHome();
     return;
   }
   if (fileDemo) $("aside").hidden = false;
@@ -1353,9 +1405,43 @@ async function start() {
     return;
   }
   try {
+    if (!fileDemo) {
+      const org = await request<{ name: string }>("/api/organisation");
+      $("#orgName").textContent = org.name;
+      if (location.pathname === "/workspace/settings") {
+        $("#navtitle").hidden = true;
+        $("#main").innerHTML =
+          `<h1>Organisation settings</h1><form class="formcard" id="organisationForm"><label>Organisation name<input name="name" maxlength="160" required value="${esc(org.name)}"></label><button class="primary">Save settings</button><p role="status"></p></form>`;
+        const form = $<HTMLFormElement>("#organisationForm");
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          const name = String(new FormData(form).get("name")).trim();
+          try {
+            await request("/api/organisation", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name }),
+            });
+            $("#orgName").textContent = name;
+            form.querySelector("p")!.textContent = "Settings saved.";
+          } catch (e) {
+            form.querySelector("p")!.textContent = errorMessage(e);
+          }
+        };
+        return;
+      }
+    }
     if (fileDemo) catalog = [];
     else catalog = await request("/api/courses");
     const url = new URL(location.href);
+    if (!fileDemo && !url.searchParams.has("course")) {
+      $("#navtitle").hidden = true;
+      listOptions();
+      $("#main").innerHTML =
+        `<h1>Courses</h1>${catalog.length ? catalog.map((c) => `<article class="course-item"><a href="/workspace?course=${encodeURIComponent(c.id)}">${esc(c.title)}</a></article>`).join("") : "<p>No courses yet. Create a course to open enrolment.</p>"}`;
+      return;
+    }
+    $("#navtitle").hidden = false;
     await loadCourse(
       url.searchParams.get("course") || "sample",
       url.hash.slice(1),
@@ -1364,4 +1450,4 @@ async function start() {
     fail(errorMessage(e));
   }
 }
-start();
+start().catch((e) => fail(errorMessage(e)));

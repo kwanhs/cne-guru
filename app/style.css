@@ -999,3 +999,7 @@ footer {
 .annex h3{margin:1.5em 0 .5em}
 .cert-sign{display:flex;justify-content:space-between;align-items:end;gap:1rem;text-align:left;margin-top:3rem;font-size:.9em}
 @media print{.certificate.annex{width:100%;margin:0;padding:12mm;box-sizing:border-box}.cert-sign{margin-top:12mm}}
+.head:has(~ .timeline){border-bottom:0}
+.timeline li{border-top:0}
+#orgnav nav{display:grid;gap:.65rem;margin-bottom:1rem}
+.course-item{padding:1rem 0;border-bottom:1px solid #d5dfd9}
