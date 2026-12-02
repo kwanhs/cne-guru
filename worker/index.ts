@@ -1,3 +1,4 @@
+import { workspaceAccess } from "./workspace-access.ts";
 import { getProfile, createProfile } from "./credentials.ts";
 import classroom from "../dist/classroom.html";
 import html from "../dist/index.html";
@@ -9,6 +10,7 @@ import { Auth } from "./auth.ts";
 import type { ClassroomConfig } from "./classroom.ts";
 export interface Env extends ClassroomConfig {
   DB: CourseDatabase;
+  WORKSPACE_DB: CourseDatabase;
   CREDENTIALS_DB: CourseDatabase;
   QUESTIONS_DB: CourseDatabase;
   PARTICIPANT_ENCRYPTION_KEY: string;
@@ -45,11 +47,21 @@ export default {
           );
         }
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
-        if (path === "/api/auth/me" && request.method === "GET")
-          await store.migrateAll();
+        const staff = new Auth(
+          env.WORKSPACE_DB,
+          cipher,
+          env.ACCOUNT_LOOKUP_KEY,
+          { learnerDb: env.DB },
+        );
+        if (path.startsWith("/api/workspace-auth/"))
+          return workspaceAccess(request, staff);
         if (path.startsWith("/api/auth/") && path !== "/api/auth/profile")
-          return await auth.handle(request);
-        const identity = await auth.identity(request);
+          return auth.handle(request);
+        const learner =
+          path === "/api/auth/profile" ||
+          path.startsWith("/api/join/") ||
+          path.startsWith("/api/my-questions/");
+        const identity = await (learner ? auth : staff).identity(request);
         if (!identity)
           return Response.json(
             { error: "Sign in to open your course workspace." },
@@ -57,13 +69,15 @@ export default {
           );
         if (path === "/api/auth/profile" && request.method !== "GET")
           return createProfile(request, env.CREDENTIALS_DB, auth, identity.id);
-        const profile = await getProfile(env.CREDENTIALS_DB, auth, identity.id);
+        const profile = learner
+          ? await getProfile(env.CREDENTIALS_DB, auth, identity.id)
+          : null;
         if (path === "/api/auth/profile")
           return Response.json(
             { complete: !!profile },
             { headers: { "Cache-Control": "no-store" } },
           );
-        if (!profile)
+        if (learner && !profile)
           return Response.json(
             { error: "Complete your professional profile first." },
             { status: 403 },
@@ -74,7 +88,7 @@ export default {
         headers.set("cne-email-verified", String(identity.verified));
         return await courseApi(new Request(request, { headers }), store, {
           ...env,
-          profile,
+          profile: profile ?? undefined,
         });
       } catch (error) {
         if (error instanceof CourseSizeError)
@@ -92,7 +106,12 @@ export default {
       }
     }
     if (
-      (path === "/" || path === "/index.html" || path.startsWith("/join/")) &&
+      (path === "/workspace/accounts" ||
+        path === "/workspace/login" ||
+        path === "/workspace" ||
+        path === "/" ||
+        path === "/index.html" ||
+        path.startsWith("/join/")) &&
       ["GET", "HEAD"].includes(request.method)
     )
       return new Response(request.method === "HEAD" ? null : html, {

@@ -1,5 +1,5 @@
 import { validPlayer } from "../shared/stream.ts";
-import { requireAccount } from "./auth.ts";
+import { requireAccount, workspacePage, workspaceAccounts } from "./auth.ts";
 import type {
   Course,
   LearnerView,
@@ -1334,6 +1334,18 @@ async function start() {
     fail(errorMessage(e));
     return;
   }
+  if (location.pathname === "/workspace/accounts") {
+    await workspaceAccounts();
+    return;
+  }
+  if (!fileDemo && !workspacePage && !learnerToken) {
+    document.body.classList.add("learner");
+    $("aside").hidden = true;
+    $("#main").innerHTML =
+      "<h1>Your courses</h1><p>Open your personal course invitation to join a class or view your certificate.</p>";
+    return;
+  }
+  if (fileDemo) $("aside").hidden = false;
   if (learnerToken) {
     document.body.classList.add("learner");
     $("aside").hidden = true;

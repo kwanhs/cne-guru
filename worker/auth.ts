@@ -7,7 +7,7 @@ import {
   ParticipantCipher,
 } from "./crypto.ts";
 import type { CourseDatabase } from "./database.ts";
-const cookieName = "__Host-cne_session";
+
 const age = 7 * 86400;
 export interface Identity {
   id: string;
@@ -44,7 +44,11 @@ export class Auth {
     readonly db: CourseDatabase,
     readonly cipher: ParticipantCipher,
     readonly lookupSecret: string,
+    readonly workspace?: { learnerDb: CourseDatabase },
   ) {}
+  get cookieName() {
+    return this.workspace ? "__Host-cne_workspace" : "__Host-cne_session";
+  }
   async lookup(email: string) {
     const key = await crypto.subtle.importKey(
       "raw",
@@ -63,8 +67,8 @@ export class Auth {
     const token = (request.headers.get("Cookie") || "")
       .split(";")
       .map((s) => s.trim())
-      .find((s) => s.startsWith(cookieName + "="))
-      ?.slice(cookieName.length + 1);
+      .find((s) => s.startsWith(this.cookieName + "="))
+      ?.slice(this.cookieName.length + 1);
     if (!token || !/^[\w-]{43}$/.test(token)) return null;
     const account = await this.db
       .prepare(
@@ -85,7 +89,10 @@ export class Auth {
     };
   }
   async handle(request: Request): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const original = new URL(request.url).pathname;
+    const path = this.workspace
+      ? original.replace("/api/workspace-auth/", "/api/auth/")
+      : original;
     if (path === "/api/auth/me" && request.method === "GET")
       return json(await this.identity(request));
     if (
@@ -98,18 +105,20 @@ export class Auth {
       const token = (request.headers.get("Cookie") || "")
         .split(";")
         .map((s) => s.trim())
-        .find((s) => s.startsWith(cookieName + "="))
-        ?.slice(cookieName.length + 1);
+        .find((s) => s.startsWith(this.cookieName + "="))
+        ?.slice(this.cookieName.length + 1);
       if (token)
         await this.db
           .prepare("DELETE FROM sessions WHERE hash=?")
           .bind(await digest(token))
           .run();
       return json({ ok: true }, 200, {
-        "Set-Cookie": `${cookieName}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
+        "Set-Cookie": `${this.cookieName}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
       });
     }
-    if (path !== "/api/auth/login" && path !== "/api/auth/register")
+    const signup =
+      path === (this.workspace ? "/api/auth/activate" : "/api/auth/register");
+    if (path !== "/api/auth/login" && !signup)
       return json({ error: "Account route unavailable." }, 404);
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 4096)
@@ -162,7 +171,7 @@ export class Auth {
       )
       .bind(hash)
       .first<Account>();
-    if (path.endsWith("/register")) {
+    if (signup) {
       if (password.length < 12)
         return json(
           { error: "Use a password of at least 12 characters." },
@@ -175,18 +184,61 @@ export class Auth {
           { error: "Unable to register. Try signing in with this email." },
           409,
         );
-      const id = "account_" + crypto.randomUUID();
+      let id = "account_" + crypto.randomUUID();
+      let grantHash = "";
+      if (this.workspace) {
+        if (
+          typeof fields.invite !== "string" ||
+          !/^[\w-]{43}$/.test(fields.invite)
+        )
+          return json({ error: "Invalid workspace invitation." }, 403);
+        grantHash = await digest(fields.invite + "\n" + email);
+        const legacy = await this.workspace.learnerDb
+          .prepare("SELECT id FROM accounts WHERE email_hash=?")
+          .bind(hash)
+          .first<{ id: string }>();
+        if (legacy) id = legacy.id;
+      }
       const encryptedEmail = JSON.stringify(
         await this.cipher.seal(email, "account:" + id),
       );
-      const result = await this.db
-        .prepare(
-          "INSERT INTO accounts (id,email_hash,email,password_hash,salt,verified) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-        )
-        .bind(id, hash, encryptedEmail, derived, salt, 0)
-        .run();
+      const result = this.workspace
+        ? await this.db
+            .prepare(
+              `INSERT INTO accounts(id,email_hash,email,password_hash,salt,verified,role)
+            SELECT ?,?,?,?,?,1,role FROM workspace_invitations WHERE hash=? AND expires>?
+            ON CONFLICT DO NOTHING`,
+            )
+            .bind(
+              id,
+              hash,
+              encryptedEmail,
+              derived,
+              salt,
+              grantHash,
+              Date.now(),
+            )
+            .run()
+        : await this.db
+            .prepare(
+              "INSERT INTO accounts (id,email_hash,email,password_hash,salt,verified) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+            )
+            .bind(id, hash, encryptedEmail, derived, salt, 0)
+            .run();
       if (!result.meta.changes)
-        return json({ error: "Unable to register. Try signing in." }, 409);
+        return json(
+          {
+            error: this.workspace
+              ? "Invalid or expired workspace invitation."
+              : "Unable to register. Try signing in.",
+          },
+          this.workspace ? 403 : 409,
+        );
+      if (this.workspace)
+        await this.db
+          .prepare("DELETE FROM workspace_invitations WHERE hash=?")
+          .bind(grantHash)
+          .run();
       account = {
         id,
         email: encryptedEmail,
@@ -216,7 +268,7 @@ export class Auth {
       .bind(now)
       .run();
     return json({ id: account.id, email, verified: !!account.verified }, 200, {
-      "Set-Cookie": `${cookieName}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`,
+      "Set-Cookie": `${this.cookieName}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`,
     });
   }
 }

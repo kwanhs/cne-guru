@@ -39,6 +39,10 @@ const questions = new DatabaseSync(".sites-runtime/questions.sqlite");
 questions.exec(readFileSync("db/classroom-questions.sql", "utf8"));
 const credentials = new DatabaseSync(".sites-runtime/credentials.sqlite");
 credentials.exec(readFileSync("db/credentials.sql", "utf8"));
+const workspaceAccess = new DatabaseSync(
+  ".sites-runtime/workspace-access.sqlite",
+);
+workspaceAccess.exec(readFileSync("db/workspace-access.sql", "utf8"));
 const secretPath = ".sites-runtime/secrets.json";
 if (!existsSync(secretPath))
   writeFileSync(
@@ -87,6 +91,7 @@ http
         }),
         {
           DB: db,
+          WORKSPACE_DB: binding(workspaceAccess),
           QUESTIONS_DB: binding(questions),
           CREDENTIALS_DB: binding(credentials),
           ...secrets,
