@@ -38,6 +38,22 @@ export async function enrolmentLink(
     ? reply({ path: "/enrol/" + link.token })
     : reply({ error: "Save the course first." }, 404);
 }
+export async function registrationDetails(store: CourseStore, token: string) {
+  const details = await store.db
+    .prepare(
+      `SELECT c.title, json_extract(c.payload,'$.date') AS date,
+    json_extract(c.payload,'$.duration') AS duration, json_extract(c.payload,'$.description') AS description,
+    json_extract(c.payload,'$.providerName') AS provider, json_extract(c.payload,'$.courseCode') AS code,
+    COALESCE(json_extract(c.payload,'$.creditHours'), json_extract(c.payload,'$.duration')/60.0) AS credits,
+    json_extract(c.payload,'$.stage') AS stage FROM participant_links l
+    JOIN courses c ON c.owner_id=l.owner_id AND c.course_id=l.course_id WHERE l.token=?`,
+    )
+    .bind(token)
+    .first<{ stage: number }>();
+  if (!details) return reply({ error: "Registration link unavailable." }, 404);
+  const { stage, ...fields } = details;
+  return reply({ ...fields, open: stage === 0 });
+}
 export async function enrol(
   request: Request,
   store: CourseStore,
@@ -54,8 +70,6 @@ export async function enrol(
     const row = await store.read(link.owner_id, link.course_id);
     if (!row) return reply({ error: "Course unavailable." }, 404);
     const c = row.course;
-    if (request.method === "GET")
-      return reply({ title: c.course, date: c.date, open: c.stage === 0 });
     if (!write(request))
       return reply({ error: "Use the enrolment form." }, 403);
     const personal = () => invitePath(store, { ...link, email: user.email });

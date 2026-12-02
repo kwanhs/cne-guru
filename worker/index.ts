@@ -1,4 +1,9 @@
-import { enrol, myCourses, enrolmentLink } from "./enrolment.ts";
+import {
+  enrol,
+  myCourses,
+  registrationDetails,
+  enrolmentLink,
+} from "./enrolment.ts";
 import { organisation, organisationSettings } from "./organisations.ts";
 import { workspaceAccess } from "./workspace-access.ts";
 import { getProfile, createProfile } from "./credentials.ts";
@@ -49,6 +54,8 @@ export default {
             { headers: { "Cache-Control": "no-store" } },
           );
         }
+        if (path.startsWith("/api/enrol/") && request.method === "GET")
+          return registrationDetails(store, path.slice("/api/enrol/".length));
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
         const staff = new Auth(
           env.WORKSPACE_DB,

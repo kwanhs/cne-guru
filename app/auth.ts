@@ -62,10 +62,6 @@ export async function requireAccount(): Promise<void> {
           location.replace("/workspace/accounts");
           await new Promise<void>(() => {});
         }
-        const link = document.createElement("a");
-        link.href = "/workspace/accounts";
-        link.textContent = "Organisation administration";
-        bar.append(link);
       }
       if (location.pathname === "/workspace/login")
         history.replaceState({}, "", "/workspace");
@@ -169,7 +165,7 @@ export async function workspaceAccounts() {
     return;
   }
   box.innerHTML =
-    '<section class="formcard"><h1>Organisation administration</h1><form id="createOrg"><label>New organisation name<input name="name" maxlength="160" required></label><button>Create organisation</button><p role="status"></p></form><h2>Invite workspace administrator</h2><form id="inviteAdmin"><label>Organisation<select required name="organisation"></select></label><label>Staff email address<input type="email" name="email" required maxlength="254"></label><button>Create activation link</button><p role="status"></p><label hidden>Personal activation link<input readonly></label></form></section>';
+    '<section class="org-admin"><h1>Organisation administration</h1><div class="admin-panels"><form class="formcard" id="createOrg"><h2>Create organisation</h2><label>New organisation name<input name="name" maxlength="160" required></label><button>Create organisation</button><p role="status"></p></form><form class="formcard" id="inviteAdmin"><h2>Invite workspace administrator</h2><label>Organisation<select required name="organisation"></select></label><label>Staff email address<input type="email" name="email" required maxlength="254"></label><button>Create activation link</button><p role="status"></p><label hidden>Personal activation link<input readonly></label></form></div></section>';
   const form = box.querySelector<HTMLFormElement>("#inviteAdmin")!;
   const organisations = form.querySelector("select")!;
   async function refresh() {

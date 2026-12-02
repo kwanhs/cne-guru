@@ -19,6 +19,7 @@ export interface CourseDetails {
   course: string;
   date: string;
   duration: number;
+  description?: string;
   providerCode?: string;
   courseCode?: string;
   providerName?: string;

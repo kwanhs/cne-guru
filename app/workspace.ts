@@ -122,7 +122,6 @@ let course: Course,
   rev = 0,
   catalog: { id: string; title: string }[] = [],
   page = "overview",
-  view = "provider",
   viewer = "",
   working = false,
   report: ReportPreview | null = null,
@@ -239,9 +238,6 @@ async function putCourse(
   offlineSaved = saved;
   return saved;
 }
-function listOptions() {
-  $("#newCourse").hidden = false;
-}
 function fail(message: string) {
   $("#main").innerHTML =
     `<section class="fail"><h1>Course workspace unavailable</h1><p>${esc(message)}</p>${button("Reload workspace", "reload")}</section>`;
@@ -255,7 +251,7 @@ async function loadCourse(id: string, hash = "overview") {
     if (epoch !== courseEpoch) return;
     if (!saved && id !== "sample")
       throw Error("This course could not be found in your workspace.");
-    $("#navtitle").hidden = false;
+
     courseId = id;
     course = saved?.course || initialCourse(sampleTitle, true);
     rev = saved?.revision || 0;
@@ -264,9 +260,8 @@ async function loadCourse(id: string, hash = "overview") {
     viewer = course.people[0]?.email || "";
     rosterFilter = "";
     rosterPage = matchPage = reviewPage = reportPage = 0;
-    listOptions();
+
     go(hash, false);
-    $("#mode").hidden = false;
   } catch (e) {
     fail(errorMessage(e));
   } finally {
@@ -323,7 +318,7 @@ async function save(
   if (ok) {
     const item = catalog.find((k) => k.id === courseId);
     if (item) item.title = course.course;
-    listOptions();
+
     if (after) after();
     else render();
     if (message) toast(message);
@@ -332,12 +327,9 @@ async function save(
 }
 function go(target: string, setUrl = true) {
   const stage = steps[course.stage];
-  view = steps.some((s) => s.participant === target)
-    ? "participant"
-    : "provider";
   page =
-    view === "participant"
-      ? stage.participant
+    target === "certificate" && course.stage === 3
+      ? target
       : stage.tools.includes(target)
         ? target
         : "overview";
@@ -365,17 +357,14 @@ function timeline() {
     .join("")}</ol>`;
 }
 function render() {
-  const stage = steps[course.stage],
-    participant = view === "participant";
-  $("#mode").textContent = participant
-    ? "Back to provider"
-    : "Participant preview";
-  $("#navtitle").textContent = participant
-    ? "Participant preview"
-    : "Course administration";
-  $("#nav").innerHTML = participant
-    ? `<button class="active" aria-current="page">${stage.title}</button>`
-    : ["overview", ...stage.tools].map(pageButton).join("");
+  const tabs = [
+    "overview",
+    "setup",
+    "participants",
+    "attendance",
+    "evaluations",
+    "certificates",
+  ].filter((p) => p === "overview" || steps[course.stage].tools.includes(p));
   $("#courseStatus").textContent = fileDemo
     ? "Offline copy · this browser"
     : rev
@@ -390,10 +379,6 @@ function render() {
     certificate: "Your course certificate",
   };
   const header = `<header class="head"><div>${page !== "overview" ? `<div class="context">${esc(course.course)}</div>` : ""}<h1>${esc(page === "overview" ? course.course : names[page] || titles[page])}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div></header>`;
-  const selectViewer =
-    participant && page !== "register" && course.people.length
-      ? `<div class="tokenrow"><label>Preview as <select id="viewer">${course.people.map((p) => `<option ${p.email === viewer ? "selected" : ""} value="${esc(p.email)}">${esc(p.name)} · ${esc(p.email)}</option>`).join("")}</select></label></div>`
-      : "";
   const sections: Record<string, () => string> = {
     overview,
     setup,
@@ -401,16 +386,13 @@ function render() {
     attendance,
     evaluations,
     certificates,
-    register: participantScreen,
-    live: participantScreen,
-    evaluation: participantScreen,
     certificate: participantScreen,
   };
   $("#main").innerHTML =
     header +
     '<div id="saveError" class="message" role="alert" hidden></div>' +
     timeline() +
-    selectViewer +
+    `<nav class="course-tabs" aria-label="Course sections">${tabs.map(pageButton).join("")}</nav>` +
     sections[page]() +
     `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes last for this visit. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
   void refreshQuestions();
@@ -502,7 +484,7 @@ function overview() {
             ? [issued, "Certificates released"]
             : [ev, "Evaluations received"],
         ],
-  )}<div class="actions">${stage.tools.map(pageButton).join("")}${s === 0 && !fileDemo ? button("Get enrolment link", "enrolmentLink") : ""}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
+  )}<div class="actions">${s === 0 && !fileDemo ? button("Create registration link", "enrolmentLink") : ""}</div></section>`;
   if (!s)
     h += `<section class="section"><h2>Enrolment roster</h2>${table(
       ["Participant", "Payment"],
@@ -533,7 +515,7 @@ document.addEventListener("input", (event) => {
   }
 });
 function setup() {
-  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Creditable CNE hours<input type="number" step="any" min="0" name="creditHours" placeholder="${Number((course.duration / 60).toFixed(4))}" value="${course.creditHours ?? ""}"></label><p class="small">Leave blank to use the full duration. Enter teaching hours to exclude breaks. One hour earns one point.</p><label>Provider code<input name="providerCode" pattern="[0-9]{3}" maxlength="3" inputmode="numeric" value="${esc(course.providerCode)}" required></label><p>Course code · ${esc(course.courseCode || "Assigned on save")}</p><label>Accredited CNE provider name<input name="providerName" maxlength="160" value="${esc(course.providerName)}" required></label><label>Delegated officer’s name<input name="officer" maxlength="160" value="${esc(course.officer)}" required></label><label>Officer’s title or position<input name="position" maxlength="160" value="${esc(course.position)}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Course description for the registration page<textarea maxlength="4000" name="description">${esc(course.description)}</textarea></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Creditable CNE hours<input type="number" step="any" min="0" name="creditHours" placeholder="${Number((course.duration / 60).toFixed(4))}" value="${course.creditHours ?? ""}"></label><p class="small">Leave blank to use the full duration. Enter teaching hours to exclude breaks. One hour earns one point.</p><label>Provider code<input name="providerCode" pattern="[0-9]{3}" maxlength="3" inputmode="numeric" value="${esc(course.providerCode)}" required></label><p>Course code · ${esc(course.courseCode || "Assigned on save")}</p><label>Accredited CNE provider name<input name="providerName" maxlength="160" value="${esc(course.providerName)}" required></label><label>Delegated officer’s name<input name="officer" maxlength="160" value="${esc(course.officer)}" required></label><label>Officer’s title or position<input name="position" maxlength="160" value="${esc(course.position)}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
 }
 const upload = (label: string, kind: string) =>
   `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
@@ -627,7 +609,7 @@ function evaluations() {
     [ev, "Responses"],
     [n - ev, "Awaiting response"],
     [n ? Math.round((ev / n) * 100) + "%" : "0%", "Completion"],
-  ])}<div class="bar"><h2>Evaluation completion</h2><div class="actions">${button("Preview form", "preview")}${button("Export completion status", "evalExport")}</div></div><p class="muted small">The pilot provider still needs to confirm the questions and anonymity arrangements. Responses are linked to the participant record.</p>${table(
+  ])}<div class="bar"><h2>Evaluation completion</h2><div class="actions">${button("Export completion status", "evalExport")}</div></div><p class="muted small">The pilot provider still needs to confirm the questions and anonymity arrangements. Responses are linked to the participant record.</p>${table(
     ["Participant", "Evaluation"],
     course.people
       .slice(reviewPage * size, (reviewPage + 1) * size)
@@ -836,8 +818,8 @@ async function handleAction(el: HTMLElement) {
         );
         const url = new URL(path, location.origin).href;
         dialog(
-          enrolment ? "Course enrolment link" : "Individual webinar link",
-          `<p>${enrolment ? "Share this link so learners can enrol while registration is open." : "Send this webinar link only to " + esc(email) + ". They must sign in with that address."}</p><label>${enrolment ? "Enrolment link" : "Webinar link"}<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          enrolment ? "Course registration link" : "Individual webinar link",
+          `<p>${enrolment ? "Share this link so learners can enrol while registration is open." : "Send this webinar link only to " + esc(email) + ". They must sign in with that address."}</p><label>${enrolment ? "Registration link" : "Webinar link"}<input id="participantURL" value="${esc(url)}" readonly></label>`,
           "Copy link",
           async () => {
             try {
@@ -862,15 +844,13 @@ async function handleAction(el: HTMLElement) {
       reviewPage = 0;
       go(el.dataset.page ?? "overview");
       break;
-    case "preview":
-      go(steps[course.stage].participant);
-      break;
+
     case "advance": {
       const stage = steps[course.stage];
       if (!stage.next) break;
       dialog(
         stage.next,
-        `<p>This moves the provider workspace and participant preview to <b>${steps[course.stage + 1].title}</b>. The current stage closes.</p>${report ? "<p>Your pending attendance import has not been applied.</p>" : ""}`,
+        `<p>This moves the course to <b>${steps[course.stage + 1].title}</b>. The current stage closes.</p>${report ? "<p>Your pending attendance import has not been applied.</p>" : ""}`,
         "Confirm stage change",
         () =>
           save(
@@ -1067,13 +1047,6 @@ $("#main").addEventListener("click", (e) => {
       : null;
   if (button) handleAction(button);
 });
-$("#nav").addEventListener("click", (e) => {
-  const b =
-    e.target instanceof Element
-      ? e.target.closest<HTMLElement>("[data-act]")
-      : null;
-  if (b) handleAction(b);
-});
 $("#main").addEventListener("input", (e) => {
   if (e.target instanceof HTMLInputElement && e.target.id === "search") {
     rosterFilter = e.target.value;
@@ -1201,6 +1174,7 @@ $("#main").addEventListener("submit", async (e) => {
       (c) =>
         Object.assign(c, {
           course: title,
+          description: String(f.get("description") || "").trim(),
           providerCode: String(f.get("providerCode")).trim(),
           providerName: String(f.get("providerName")).trim(),
           officer: String(f.get("officer")).trim(),
@@ -1232,10 +1206,8 @@ $<HTMLFormElement>("#dialogform").onsubmit = async (e) => {
     $<HTMLDialogElement>("#dialog").close();
 };
 $("#cancel").onclick = () => $<HTMLDialogElement>("#dialog").close();
-$("#mode").onclick = () =>
-  go(view === "provider" ? steps[course.stage].participant : "overview");
-$<HTMLButtonElement>("#newCourse").onclick = () =>
-  dialog(
+function createCourse() {
+  return dialog(
     "Create a course",
     '<label>Course title<input name="title" maxlength="160" required autofocus></label><p class="muted small">The course starts in enrolment with an empty roster.</p>',
     "Create course",
@@ -1267,6 +1239,7 @@ $<HTMLButtonElement>("#newCourse").onclick = () =>
       }
     },
   );
+}
 window.addEventListener("popstate", () => {
   if (working || learnerToken) return;
   const url = new URL(location.href),
@@ -1301,7 +1274,7 @@ async function loadLearner(submission?: Record<string, string>) {
       people: data.person ? [{ ...data.person, minutes: null }] : [],
     };
     viewer = data.person?.email || data.email;
-    view = "participant";
+
     page = steps[course.stage].participant;
     $("#courseStatus").textContent = "Participant";
     $("#main").innerHTML =
@@ -1321,31 +1294,8 @@ async function loadLearner(submission?: Record<string, string>) {
 }
 async function learnerHome() {
   const main = $("#main");
-  if (location.pathname.startsWith("/enrol/")) {
-    const endpoint =
-      "/api/enrol/" + encodeURIComponent(location.pathname.slice(7));
-    const detail = await request<{ title: string; open: boolean }>(endpoint);
-    main.innerHTML = `<a href="/">Your courses</a><h1>${esc(detail.title)}</h1>${detail.open ? '<button id="enrolNow" class="primary">Enrol in this course</button>' : "<p>Enrolment has closed.</p>"}<p role="status"></p>`;
-    const enrol = main.querySelector<HTMLButtonElement>("#enrolNow");
-    if (enrol)
-      enrol.onclick = async () => {
-        enrol.disabled = true;
-        try {
-          const r = await request<{ path: string }>(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          });
-          location.assign(r.path);
-        } catch (e) {
-          main.querySelector('[role="status"]')!.textContent = errorMessage(e);
-          enrol.disabled = false;
-        }
-      };
-    return;
-  }
   main.innerHTML =
-    '<h1>Your courses</h1><section id="enrolledList" aria-live="polite">Loading courses…</section><form class="formcard" id="openEnrol"><label>Course enrolment link<input type="url" required name="link" placeholder="Paste the link from your organiser"></label><button>Open enrolment</button><p role="status"></p></form>';
+    '<h1>Your courses</h1><section id="enrolledList" aria-live="polite">Loading courses…</section><form class="formcard" id="openEnrol"><label>Course registration link<input type="url" required name="link" placeholder="Paste the link from your organiser"></label><button>Open enrolment</button><p role="status"></p></form>';
   const form = $<HTMLFormElement>("#openEnrol");
   form.onsubmit = (event) => {
     event.preventDefault();
@@ -1380,7 +1330,53 @@ async function learnerHome() {
   $("#enrolledList").innerHTML =
     html || "<p>You have no enrolled courses yet.</p>";
 }
+async function registrationPage() {
+  document.body.classList.add("learner");
+  const main = $("#main"),
+    endpoint = "/api/enrol/" + encodeURIComponent(location.pathname.slice(7));
+  const d = await request<{
+    title: string;
+    date: string;
+    duration: number;
+    description?: string;
+    provider?: string;
+    code?: string;
+    credits: number;
+    open: boolean;
+  }>(endpoint);
+  const facts = [
+    ["Date and time", d.date.replace("T", " ") + " HKT"],
+    ["Duration", d.duration + " minutes"],
+    ["CNE points", Number(d.credits.toFixed(4))],
+    ...(d.provider ? [["Provider", d.provider]] : []),
+    ...(d.code ? [["Course code", d.code]] : []),
+  ];
+  function show(message = "") {
+    main.innerHTML = `<article class="registration-details"><h1>${esc(d.title)}</h1>${d.description ? `<p class="course-description">${esc(d.description)}</p>` : ""}<dl>${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${d.open ? '<button id="registerCourse" class="primary">Register for this course</button>' : "<p>Registration has closed.</p>"}<p role="status">${esc(message)}</p></article>`;
+    const btn = main.querySelector<HTMLButtonElement>("#registerCourse");
+    if (btn)
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await requireAccount();
+          const r = await request<{ path: string }>(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          });
+          location.assign(r.path);
+        } catch (e) {
+          show(errorMessage(e));
+        }
+      };
+  }
+  show();
+}
 async function start() {
+  if (location.pathname.startsWith("/enrol/")) {
+    await registrationPage();
+    return;
+  }
   try {
     await requireAccount();
   } catch (e) {
@@ -1408,8 +1404,14 @@ async function start() {
     if (!fileDemo) {
       const org = await request<{ name: string }>("/api/organisation");
       $("#orgName").textContent = org.name;
+      document
+        .querySelector(
+          location.pathname === "/workspace/settings"
+            ? '#orgnav a[href="/workspace/settings"]'
+            : '#orgnav a[href="/workspace"]',
+        )
+        ?.setAttribute("aria-current", "page");
       if (location.pathname === "/workspace/settings") {
-        $("#navtitle").hidden = true;
         $("#main").innerHTML =
           `<h1>Organisation settings</h1><form class="formcard" id="organisationForm"><label>Organisation name<input name="name" maxlength="160" required value="${esc(org.name)}"></label><button class="primary">Save settings</button><p role="status"></p></form>`;
         const form = $<HTMLFormElement>("#organisationForm");
@@ -1435,13 +1437,12 @@ async function start() {
     else catalog = await request("/api/courses");
     const url = new URL(location.href);
     if (!fileDemo && !url.searchParams.has("course")) {
-      $("#navtitle").hidden = true;
-      listOptions();
       $("#main").innerHTML =
-        `<h1>Courses</h1>${catalog.length ? catalog.map((c) => `<article class="course-item"><a href="/workspace?course=${encodeURIComponent(c.id)}">${esc(c.title)}</a></article>`).join("") : "<p>No courses yet. Create a course to open enrolment.</p>"}`;
+        `<header class="bar"><h1>Courses</h1><button id="newCourse" class="primary">New course</button></header>${catalog.length ? catalog.map((c) => `<article class="course-item"><a href="/workspace?course=${encodeURIComponent(c.id)}">${esc(c.title)}</a></article>`).join("") : "<p>No courses yet. Create a course to open enrolment.</p>"}`;
+      $("#newCourse").onclick = createCourse;
       return;
     }
-    $("#navtitle").hidden = false;
+
     await loadCourse(
       url.searchParams.get("course") || "sample",
       url.hash.slice(1),

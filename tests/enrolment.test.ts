@@ -5,7 +5,12 @@ import { readFileSync } from "node:fs";
 import { binding } from "../scripts/sqlite.ts";
 import { CourseStore } from "../worker/store.ts";
 import { ParticipantCipher } from "../worker/crypto.ts";
-import { enrol, enrolmentLink, myCourses } from "../worker/enrolment.ts";
+import {
+  enrol,
+  enrolmentLink,
+  registrationDetails,
+  myCourses,
+} from "../worker/enrolment.ts";
 
 test("enrolment is idempotent, dashboard supports older rosters and removal ends access", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
@@ -40,12 +45,27 @@ test("enrolment is idempotent, dashboard supports older rosters and removal ends
     date: "2027-01-01T09:00",
     duration: 60,
     stage: 0,
-    instructions: "",
+    instructions: "Private payment details",
+    zoom: "https://zoom.us/j/123",
+    description: "Clinical teaching",
     people: [],
   });
   const { path } = await (
     await enrolmentLink(write, store, "org", "sample")
   ).json();
+  const publicPage = await (
+    await registrationDetails(store, path.slice(7))
+  ).json();
+  assert.deepEqual(publicPage, {
+    title: "Test course",
+    description: "Clinical teaching",
+    date: "2027-01-01T09:00",
+    duration: 60,
+    provider: null,
+    code: null,
+    credits: 1,
+    open: true,
+  });
   for (let i = 0; i < 2; i++)
     assert.equal(
       (await enrol(write, store, user, profile, path.slice(7))).status,

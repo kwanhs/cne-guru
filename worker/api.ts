@@ -67,6 +67,7 @@ function validCourse(c: unknown): c is Course {
   )
     return false;
   if (
+    (c.description !== undefined && !string(c.description, 4000)) ||
     (c.providerCode !== undefined &&
       (typeof c.providerCode !== "string" ||
         !/^\d{3}$/.test(c.providerCode))) ||

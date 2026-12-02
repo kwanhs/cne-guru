@@ -1003,3 +1003,29 @@ footer {
 .timeline li{border-top:0}
 #orgnav nav{display:grid;gap:.65rem;margin-bottom:1rem}
 .course-item{padding:1rem 0;border-bottom:1px solid #d5dfd9}
+
+/* A hidden sidebar must release its grid column on every account and registration page. */
+[hidden]{display:none!important}
+.layout:has(>aside[hidden]){display:block}
+.layout:has(>aside[hidden])>main{width:100%;max-width:1120px;margin-inline:auto}
+.layout>main,.admin-panels>*{min-width:0}
+.admin-panels,#enrolledList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1.25rem;align-items:start}
+.org-admin h1{margin-bottom:1.5rem}
+.admin-panels form,.registration-details,#enrolledList .course-item{border:1px solid #cbd9d3;border-radius:12px;background:white;padding:clamp(1rem,2vw,1.75rem);margin:0}
+.admin-panels form{width:100%;max-width:none}
+.admin-panels form h2{margin:0 0 .75rem}
+#enrolledList{margin:1.25rem 0 2rem;align-items:stretch}
+#enrolledList .course-item{display:flex;flex-direction:column;align-items:flex-start;border-top:4px solid #267663;min-height:11rem;overflow-wrap:anywhere}
+#enrolledList h2{margin-bottom:.45rem}
+#enrolledList .course-item a{margin-top:auto;font-weight:650}
+.registration-details{max-width:800px;margin:auto}
+.registration-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1.25rem;margin:1.75rem 0}
+.registration-details dt{font-size:.9rem;color:#4e675c}
+.registration-details dd{margin:.25rem 0 0;font-weight:600}
+.course-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.course-tabs{display:flex;flex-wrap:wrap;gap:.35rem;margin:1rem 0}
+.course-tabs button{width:auto;margin:0;padding:.5rem .8rem;border:1px solid #cbd9d3;border-radius:6px}
+#orgnav a{padding:.5rem .7rem;text-decoration:none;color:#214837;border-radius:5px}
+#orgnav a[aria-current],#orgnav a:hover{background:#e2efe8}
+.headerinfo{flex-wrap:wrap;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:800px){#orgnav nav{display:flex;flex-wrap:wrap;margin:0}.org-admin h1{margin-bottom:1rem}}
