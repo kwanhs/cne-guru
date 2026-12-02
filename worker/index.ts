@@ -8,6 +8,7 @@ import { Auth } from "./auth.ts";
 import type { ClassroomConfig } from "./classroom.ts";
 export interface Env extends ClassroomConfig {
   DB: CourseDatabase;
+  QUESTIONS_DB: CourseDatabase;
   PARTICIPANT_ENCRYPTION_KEY: string;
   ACCOUNT_LOOKUP_KEY: string;
   DATA_MIGRATION_TOKEN?: string;

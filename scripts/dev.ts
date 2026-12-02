@@ -35,6 +35,8 @@ for (const { tag } of journal.entries) {
     throw e;
   }
 }
+const questions = new DatabaseSync(".sites-runtime/questions.sqlite");
+questions.exec(readFileSync("db/classroom-questions.sql", "utf8"));
 const secretPath = ".sites-runtime/secrets.json";
 if (!existsSync(secretPath))
   writeFileSync(
@@ -81,7 +83,7 @@ http
           headers,
           ...(parts.length ? { body: Buffer.concat(parts) } : {}),
         }),
-        { DB: db, ...secrets },
+        { DB: db, QUESTIONS_DB: binding(questions), ...secrets },
       );
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));

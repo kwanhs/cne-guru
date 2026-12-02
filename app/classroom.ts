@@ -1,3 +1,5 @@
+import { combineVideo } from "./combined-video.ts";
+import { presenterQuestions } from "./presenter-questions.ts";
 const params = new URLSearchParams(location.hash.slice(1));
 const join = params.get("join");
 const presenter = !join;
@@ -18,11 +20,13 @@ let microphone: MediaStreamTrack | undefined,
   webcam: MediaStreamTrack | undefined,
   display: MediaStreamTrack | undefined,
   standby: MediaStreamTrack | undefined;
+let combined: ReturnType<typeof combineVideo> | undefined;
+if (presenter) presenterQuestions(params.get("course") ?? "");
 let sender: RTCRtpSender | undefined;
 let session: { session: string; ticket: string } | undefined;
 start.textContent = presenter ? "Go live" : "Watch live";
 status.textContent = presenter
-  ? "Start with your microphone. You can then share slides or turn on your camera."
+  ? "Start with your microphone. You can then share slides and turn on your camera."
   : "Join the live course.";
 player.muted = presenter;
 async function signal(step: string, values = {}, keepalive = false) {
@@ -42,6 +46,8 @@ function end() {
   const previous = pc;
   pc = undefined;
   previous?.close();
+  combined?.close();
+  combined = undefined;
   for (const track of [microphone, webcam, display, standby]) track?.stop();
   microphone = webcam = display = standby = sender = undefined;
   player.srcObject = null;
@@ -74,9 +80,27 @@ async function localDescription(
   return peer.localDescription!.sdp;
 }
 async function switchVideo() {
-  const track = display ?? webcam ?? standby;
-  if (!track || !sender) return;
-  await sender.replaceTrack(track);
+  const output = sender;
+  if (!output || !standby) return;
+  const next = display && webcam ? combineVideo(display, webcam) : undefined;
+  const track = next?.track ?? display ?? webcam ?? standby;
+  try {
+    await next?.ready;
+    if (sender !== output) {
+      next?.close();
+      return;
+    }
+    await output.replaceTrack(track);
+    if (sender !== output) {
+      next?.close();
+      return;
+    }
+  } catch (error) {
+    next?.close();
+    throw error;
+  }
+  combined?.close();
+  combined = next;
   player.srcObject = new MediaStream([track]);
   camera.textContent = webcam ? "Turn camera off" : "Turn camera on";
   screen.textContent = display ? "Stop sharing" : "Share screen";

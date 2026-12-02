@@ -20,6 +20,13 @@ test("provider issues stable course link; learners see and change only their own
         "utf8",
       ),
     );
+  const questions = new DatabaseSync(":memory:");
+  questions.exec(
+    readFileSync(
+      new URL("../db/classroom-questions.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   const db = new CourseStore(
       binding(local),
       new ParticipantCipher(btoa("x".repeat(32))),
@@ -45,6 +52,7 @@ test("provider issues stable course link; learners see and change only their own
         ...(body ? { body: JSON.stringify(body) } : {}),
       }),
       db,
+      { QUESTIONS_DB: binding(questions) },
     );
   const provider = (path: string, method?: string, body?: unknown) =>
     call(path, "owner", "owner@example.test", method, body);
@@ -185,6 +193,30 @@ test("provider issues stable course link; learners see and change only their own
   );
   assert.equal((await provider(queue, "POST", { id })).status, 200);
   assert.equal((await (await provider(queue)).json())[0].answered, true);
+  const writtenId = crypto.randomUUID();
+  await alice("ask", { ...question, id: writtenId });
+  assert.equal(
+    (await provider(queue, "POST", { id: writtenId, reply: "  " })).status,
+    422,
+  );
+  assert.equal(
+    (
+      await provider(queue, "POST", {
+        id: writtenId,
+        reply: "A score of four.",
+      })
+    ).status,
+    200,
+  );
+  const mine = api.replace("/join/", "/my-questions/");
+  const answers = await (await call(mine, "u1", "alice@example.test")).json();
+  assert.ok(
+    answers.some((q: { reply: string }) => q.reply === "A score of four."),
+  );
+  assert.deepEqual(
+    await (await call(mine, "u2", "other@example.test")).json(),
+    [],
+  );
   const response = {
     q0: "4",
     q1: "5",

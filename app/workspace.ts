@@ -418,7 +418,36 @@ function render() {
     sections[page]() +
     `<footer>${courseId === "sample" ? "Sample course. " : ""}${fileDemo ? "Offline changes last for this visit. " : ""}${fileDemo ? "Participant links require the hosted workspace. " : ""}Email delivery is pending.</footer>`;
   void refreshQuestions();
+  void refreshMyQuestions();
 }
+let myQuestionsVersion = 0;
+async function refreshMyQuestions() {
+  const panel = document.querySelector<HTMLElement>("#myQuestions");
+  if (!learnerToken || !panel || panel.dataset.complete || document.hidden)
+    return;
+  const version = ++myQuestionsVersion;
+  try {
+    const items = await request<
+      { question: string; answered: number; reply: string | null }[]
+    >("/api/my-questions/" + encodeURIComponent(learnerToken));
+    if (!panel.isConnected || version !== myQuestionsVersion) return;
+    const html = items
+      .map(
+        (q) =>
+          `<article class="live-question"><p>${esc(q.question)}</p><p>${q.reply ? "Presenter: " + esc(q.reply) : q.answered ? "Answered live" : "Awaiting answer"}</p></article>`,
+      )
+      .join("");
+    if (panel.dataset.rendered !== html) {
+      panel.innerHTML = html;
+      panel.dataset.rendered = html;
+    }
+    if (items.every((q) => q.answered)) panel.dataset.complete = "1";
+  } catch {
+    if (panel.isConnected && !panel.dataset.rendered)
+      panel.textContent = "Could not load your questions. Retrying…";
+  }
+}
+window.setInterval(refreshMyQuestions, 5000);
 let queueVersion = 0;
 async function refreshQuestions() {
   const panel = document.querySelector<HTMLElement>("#liveQueue");
@@ -426,14 +455,14 @@ async function refreshQuestions() {
   const version = ++queueVersion;
   try {
     const items = await request<
-      { id: string; question: string; answered: boolean }[]
+      { id: string; question: string; answered: boolean; reply?: string }[]
     >("/api/questions/" + courseId);
     if (!panel.isConnected || version !== queueVersion) return;
     const html = items.length
       ? items
           .map(
             (q) =>
-              `<article class="live-question"><p>${esc(q.question)}</p>${q.answered ? "<small>Answered live</small>" : button("Mark answered live", "answered", "", `data-id="${esc(q.id)}"`)} </article>`,
+              `<article class="live-question"><p>${esc(q.question)}</p>${q.answered ? `<small>${q.reply ? "Replied: " + esc(q.reply) : "Answered live"}</small>` : button("Mark answered live", "answered", "", `data-id="${esc(q.id)}"`)} </article>`,
           )
           .join("")
       : "<p>No questions yet.</p>";
@@ -621,7 +650,7 @@ function participantScreen() {
   if (page === "register")
     return `<form id="registration" class="formcard"><h2>Register for this course</h2><label>Full name for your certificate<input required maxlength="160" name="name" autocomplete="name"></label><label>Email address<input type="email" required maxlength="254" name="email" autocomplete="email" ${learnerToken ? `readonly value="${esc(viewer)}"` : ""}></label><label>Professional category<select name="category"><option>Registered nurse</option><option>Enrolled nurse</option><option>Other</option></select></label><div class="notice">${esc(course.instructions)}</div><button class="primary">Register</button></form>`;
   if (page === "live")
-    return `<div class="public"><h2>The teaching session is live</h2>${learnerToken ? button("Join classroom", "classroom") : ""}${validPlayer(course.streamPlayer) ? `<iframe class="stream-player" src="${esc(course.streamPlayer)}" title="Live course broadcast" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>` : ""}${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : course.streamPlayer ? "" : ""}<p class="muted">The evaluation opens when the provider ends the session.</p></div>${learnerToken ? `<form id="liveQuestion" class="formcard"><label>Ask the presenter a question<textarea name="question" required maxlength="600"></textarea></label><button class="primary">Send question</button><p role="status"></p></form>` : ""}`;
+    return `<div class="public"><h2>The teaching session is live</h2>${learnerToken ? button("Join classroom", "classroom") : ""}${validPlayer(course.streamPlayer) ? `<iframe class="stream-player" src="${esc(course.streamPlayer)}" title="Live course broadcast" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>` : ""}${course.zoom ? `<a class="button" href="${esc(course.zoom)}" target="_blank" rel="noopener noreferrer">Join on Zoom</a>` : course.streamPlayer ? "" : ""}<p class="muted">The evaluation opens when the provider ends the session.</p></div>${learnerToken ? `<form id="liveQuestion" class="formcard"><label>Ask the presenter a question<textarea name="question" required maxlength="600"></textarea></label><button class="primary">Send question</button><p role="status"></p></form><section id="myQuestions" aria-label="Your questions and replies" aria-live="polite"></section>` : ""}`;
   if (!who)
     return `<p class="empty">This course has no participant records to preview.</p>`;
   if (page === "evaluation")
@@ -1107,6 +1136,9 @@ $("#main").addEventListener("submit", async (e) => {
         if (form.querySelector("textarea")!.value.trim() === question)
           form.reset();
         delete form.dataset.previous;
+        const panel = document.querySelector<HTMLElement>("#myQuestions");
+        if (panel) delete panel.dataset.complete;
+        void refreshMyQuestions();
         status.textContent = "Your question was sent to the presenter.";
       } catch (error) {
         status.textContent = errorMessage(error);

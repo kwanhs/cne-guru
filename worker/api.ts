@@ -4,6 +4,8 @@ import type { Course, LearnerView, Participant } from "../shared/course.ts";
 import type { CourseStore } from "./store.ts";
 import type { CourseDatabase } from "./database.ts";
 
+type CourseConfig = ClassroomConfig & { QUESTIONS_DB?: CourseDatabase };
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -88,13 +90,31 @@ function validCourse(c: unknown): c is Course {
 export async function courseApi(
   request: Request,
   store: CourseStore,
-  config: ClassroomConfig = {},
+  config: CourseConfig = {},
 ): Promise<Response> {
   const db = store.db;
   const url = new URL(request.url);
   const owner = request.headers.get("oai-authenticated-user-id");
   if (!owner)
     return json({ error: "Sign in to open your course workspace." }, 401);
+  if (
+    url.pathname.startsWith("/api/my-questions/") &&
+    request.method === "GET"
+  ) {
+    const link = await db
+      .prepare("SELECT owner_id,course_id FROM participant_links WHERE token=?")
+      .bind(url.pathname.slice("/api/my-questions/".length))
+      .first<{ owner_id: string; course_id: string }>();
+    if (!link) return json([], 404);
+    if (!config.QUESTIONS_DB)
+      return json({ error: "Question storage unavailable." }, 503);
+    const { results } = await config.QUESTIONS_DB.prepare(
+      "SELECT body AS question, answered, reply FROM classroom_questions WHERE owner=? AND course=? AND asker=? ORDER BY created DESC",
+    )
+      .bind(link.owner_id, link.course_id, owner)
+      .all();
+    return json(results);
+  }
   if (url.pathname.startsWith("/api/classroom/")) {
     if (request.method !== "POST" || !originWrite(request))
       return json({ error: "Use the course workspace." }, 403);
@@ -119,6 +139,7 @@ export async function courseApi(
       store,
       owner,
       url.pathname.slice("/api/questions/".length),
+      config.QUESTIONS_DB,
     );
   if (url.pathname.startsWith("/api/links/"))
     return participantLink(
@@ -268,7 +289,7 @@ async function learnerApi(
   store: CourseStore,
   subject: string,
   token: string,
-  config: ClassroomConfig,
+  config: CourseConfig,
 ) {
   if (
     !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(
@@ -354,30 +375,32 @@ async function learnerApi(
       !/^[a-f0-9-]{36}$/.test(body.id)
     )
       return json({ error: "Enter a question of up to 600 characters." }, 422);
-    const result = await store.db
+    const questions = config.QUESTIONS_DB;
+    if (!questions)
+      return json({ error: "Question storage unavailable." }, 503);
+    const result = await questions
       .prepare(
-        `INSERT INTO live_questions (id,owner,course,body,created)
-      SELECT ?,owner_id,course_id,?,? FROM courses WHERE owner_id=? AND course_id=? AND revision=?
-      AND (SELECT COUNT(*) FROM live_questions WHERE owner=? AND course=?) < 500
+        `INSERT INTO classroom_questions(id,owner,course,body,created,asker)
+      SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM classroom_questions WHERE owner=? AND course=?) < 500
       ON CONFLICT(id) DO NOTHING`,
       )
       .bind(
         body.id,
-        question,
-        Date.now(),
         link.owner_id,
         link.course_id,
-        row.revision,
+        question,
+        Date.now(),
+        subject,
         link.owner_id,
         link.course_id,
       )
       .run();
     if (!result.meta.changes) {
-      const existing = await store.db
+      const existing = await questions
         .prepare(
-          "SELECT id FROM live_questions WHERE id=? AND owner=? AND course=?",
+          "SELECT id FROM classroom_questions WHERE id=? AND owner=? AND course=? AND asker=? AND body=?",
         )
-        .bind(body.id, link.owner_id, link.course_id)
+        .bind(body.id, link.owner_id, link.course_id, subject, question)
         .first();
       if (!existing)
         return json(
@@ -508,21 +531,45 @@ async function providerQuestions(
   store: CourseStore,
   owner: string,
   course: string,
+  questions?: CourseDatabase,
 ) {
   if (!courseKey.test(course)) return json({ error: "Course not found." }, 404);
   const db = store.db;
   if (request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        "SELECT id, body, answered FROM live_questions WHERE owner=? AND course=? ORDER BY answered, created, id",
-      )
-      .bind(owner, course)
-      .all<{ id: string; body: string; answered: number }>();
+    if (!questions)
+      return json({ error: "Question storage unavailable." }, 503);
+    type Row = {
+      id: string;
+      body: string;
+      answered: number;
+      created: number;
+      reply?: string;
+      legacy?: number;
+    };
+    const [current, earlier] = await Promise.all([
+      questions
+        .prepare(
+          "SELECT id,body,answered,created,reply FROM classroom_questions WHERE owner=? AND course=? ORDER BY created,id",
+        )
+        .bind(owner, course)
+        .all<Row>(),
+      db
+        .prepare(
+          "SELECT id,body,answered,created,1 AS legacy FROM live_questions WHERE owner=? AND course=? ORDER BY created,id",
+        )
+        .bind(owner, course)
+        .all<Row>(),
+    ]);
+    const results = [...earlier.results, ...current.results].sort(
+      (a, b) => a.answered - b.answered || a.created - b.created,
+    );
     return json(
       results.map((row) => ({
         id: row.id,
         answered: Boolean(row.answered),
         question: row.body,
+        ...(row.legacy && { liveOnly: true }),
+        ...(row.reply && { reply: row.reply }),
       })),
     );
   }
@@ -531,12 +578,25 @@ async function providerQuestions(
   const body = await request.json().catch(() => null);
   if (!record(body) || !string(body.id, 36))
     return json({ error: "Choose a question." }, 422);
-  const result = await db
+  const reply = typeof body.reply === "string" ? body.reply.trim() : "";
+  if ("reply" in body && (!reply || reply.length > 1200))
+    return json({ error: "Enter a reply of up to 1,200 characters." }, 422);
+  if (!questions) return json({ error: "Question storage unavailable." }, 503);
+  const result = await questions
     .prepare(
-      "UPDATE live_questions SET answered=1 WHERE owner=? AND course=? AND id=?",
+      "UPDATE classroom_questions SET answered=1,reply=? WHERE owner=? AND course=? AND id=? AND (answered=0 OR reply IS ?)",
     )
-    .bind(owner, course, body.id)
+    .bind(reply || null, owner, course, body.id, reply || null)
     .run();
+  if (!result.meta.changes && !reply) {
+    const old = await db
+      .prepare(
+        "UPDATE live_questions SET answered=1 WHERE owner=? AND course=? AND id=?",
+      )
+      .bind(owner, course, body.id)
+      .run();
+    if (old.meta.changes) return json({ answered: true });
+  }
   return result.meta.changes
     ? json({ answered: true })
     : json({ error: "Question not found." }, 404);
