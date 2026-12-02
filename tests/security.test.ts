@@ -189,10 +189,7 @@ test("unverified email accounts cannot claim imported participant records", asyn
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  assert.equal(
-    (await (await courseApi(req("GET"), store)).json()).person,
-    null,
-  );
+  assert.equal((await courseApi(req("GET"),store)).status,403);
   assert.equal(
     (
       await courseApi(

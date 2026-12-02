@@ -44,6 +44,32 @@ export async function requireAccount(): Promise<void> {
       };
       bar.append(label, logout);
     }
+    if (!(await api("profile")).complete) {
+      main().innerHTML =
+        '<section class="formcard"><h1>Professional profile</h1><form id="professional"><label>Full name as it should appear on certificates<input name="name" maxlength="160" autocomplete="name" required></label><label>NCHK registration or enrolment numbers, one per line<textarea name="numbers" required></textarea></label><p role="alert"></p><button class="primary">Save profile</button></form></section>';
+      await new Promise<void>((resolve) => {
+        const form = document.querySelector<HTMLFormElement>("#professional")!;
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const fields = new FormData(form);
+          const button = form.querySelector("button")!;
+          button.disabled = true;
+          try {
+            await api("profile", {
+              name: String(fields.get("name")),
+              numbers: String(fields.get("numbers")),
+            });
+            resolve();
+          } catch (error) {
+            form.querySelector("p")!.textContent =
+              error instanceof Error
+                ? error.message
+                : "Unable to save profile.";
+            button.disabled = false;
+          }
+        };
+      });
+    }
     return;
   }
   document.querySelector("aside")!.setAttribute("hidden", "");

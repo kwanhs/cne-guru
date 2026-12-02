@@ -1,3 +1,4 @@
+import { getProfile, createProfile } from "./credentials.ts";
 import classroom from "../dist/classroom.html";
 import html from "../dist/index.html";
 import { courseApi } from "./api.ts";
@@ -8,6 +9,7 @@ import { Auth } from "./auth.ts";
 import type { ClassroomConfig } from "./classroom.ts";
 export interface Env extends ClassroomConfig {
   DB: CourseDatabase;
+  CREDENTIALS_DB: CourseDatabase;
   QUESTIONS_DB: CourseDatabase;
   PARTICIPANT_ENCRYPTION_KEY: string;
   ACCOUNT_LOOKUP_KEY: string;
@@ -45,18 +47,35 @@ export default {
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
         if (path === "/api/auth/me" && request.method === "GET")
           await store.migrateAll();
-        if (path.startsWith("/api/auth/")) return await auth.handle(request);
+        if (path.startsWith("/api/auth/") && path !== "/api/auth/profile")
+          return await auth.handle(request);
         const identity = await auth.identity(request);
         if (!identity)
           return Response.json(
             { error: "Sign in to open your course workspace." },
             { status: 401, headers: { "Cache-Control": "no-store" } },
           );
+        if (path === "/api/auth/profile" && request.method !== "GET")
+          return createProfile(request, env.CREDENTIALS_DB, auth, identity.id);
+        const profile = await getProfile(env.CREDENTIALS_DB, auth, identity.id);
+        if (path === "/api/auth/profile")
+          return Response.json(
+            { complete: !!profile },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        if (!profile)
+          return Response.json(
+            { error: "Complete your professional profile first." },
+            { status: 403 },
+          );
         const headers = new Headers(request.headers);
         headers.set("oai-authenticated-user-id", identity.id);
         headers.set("oai-authenticated-user-email", identity.email);
         headers.set("cne-email-verified", String(identity.verified));
-        return await courseApi(new Request(request, { headers }), store, env);
+        return await courseApi(new Request(request, { headers }), store, {
+          ...env,
+          profile,
+        });
       } catch (error) {
         if (error instanceof CourseSizeError)
           return Response.json(

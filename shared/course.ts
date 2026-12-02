@@ -1,5 +1,6 @@
 export interface ParticipantStatus {
   name: string;
+  numbers?: string[];
   email: string;
   paid: boolean;
   evaluated: boolean;
@@ -18,6 +19,13 @@ export interface CourseDetails {
   course: string;
   date: string;
   duration: number;
+  providerCode?: string;
+  courseCode?: string;
+  providerName?: string;
+  officer?: string;
+  position?: string;
+  creditHours?: number;
+  issueDate?: string;
   stage: number;
   instructions: string;
   zoom?: string;

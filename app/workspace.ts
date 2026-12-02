@@ -56,19 +56,19 @@ const steps = [
   },
   {
     title: "Live session",
-    tools: ["setup"],
+    tools: ["setup", "participants"],
     participant: "live",
     next: "End session & open evaluation",
   },
   {
     title: "Attendance & evaluation",
-    tools: ["attendance", "evaluations"],
+    tools: ["attendance", "evaluations", "setup", "participants"],
     participant: "evaluation",
     next: "Close review & prepare certificates",
   },
   {
     title: "Certificates",
-    tools: ["certificates"],
+    tools: ["certificates", "setup", "participants"],
     participant: "certificate",
   },
 ];
@@ -225,7 +225,7 @@ async function putCourse(
   id: string,
   revision: number,
   data: Course,
-): Promise<{ revision: number }> {
+): Promise<{ revision: number; courseCode?: string; issueDate?: string }> {
   if (!fileDemo)
     return request("/api/courses/" + id, {
       method: "PUT",
@@ -295,6 +295,10 @@ async function save(
   try {
     change(next);
     const result = await putCourse(courseId, base, next);
+    if (next.stage === 3)
+      for (const person of next.people) person.issued = true;
+    next.courseCode = result.courseCode;
+    next.issueDate = result.issueDate;
     course = next;
     rev = result.revision;
     ok = true;
@@ -485,12 +489,12 @@ function overview() {
     paid = course.people.filter((p) => p.paid).length,
     ev = course.people.filter((p) => p.evaluated).length,
     recorded = course.people.filter((p) => p.minutes !== null).length,
-    issued = course.people.filter((p) => p.issued).length;
+    issued = n;
   const subtitles = [
     "Set up joining and payment details, then review the course roster.",
     "Preview the broadcast and review incoming questions.",
     "Review the Zoom report while participants complete the course evaluation.",
-    "Review each participant’s attendance and feedback status before issuing a sample certificate.",
+    "Certificates are released to the enrolled roster.",
   ];
   let h = `<section class="stagework"><h2>${stage.title}</h2><p class="muted">${subtitles[s]}</p>${summary(
     s < 2
@@ -503,10 +507,10 @@ function overview() {
           [n, "Enrolled"],
           [recorded, "Attendance recorded"],
           s === 3
-            ? [issued, "Sample certificates issued"]
+            ? [issued, "Certificates released"]
             : [ev, "Evaluations received"],
         ],
-  )}<div class="actions">${stage.tools.map(pageButton).join("")}${!fileDemo ? button("Get participant link", "participantLink") : ""}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
+  )}<div class="actions">${stage.tools.map(pageButton).join("")}${s === 1 ? button("Preview live session", "preview") : ""}</div></section>`;
   if (!s)
     h += `<section class="section"><h2>Enrolment roster</h2>${table(
       ["Participant", "Payment"],
@@ -525,8 +529,19 @@ function overview() {
     h += `<div class="next">${button(stage.next, "advance", "primary")}</div>`;
   return h;
 }
+document.addEventListener("input", (event) => {
+  const el = event.target;
+  if (
+    el instanceof HTMLInputElement &&
+    el.name === "duration" &&
+    el.form?.id === "setup"
+  ) {
+    const hours = el.form.elements.namedItem("creditHours") as HTMLInputElement;
+    hours.placeholder = String(Number((el.valueAsNumber / 60).toFixed(4)));
+  }
+});
 function setup() {
-  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Creditable CNE hours<input type="number" step="any" min="0" name="creditHours" placeholder="${Number((course.duration / 60).toFixed(4))}" value="${course.creditHours ?? ""}"></label><p class="small">Leave blank to use the full duration. Enter teaching hours to exclude breaks. One hour earns one point.</p><label>Provider code<input name="providerCode" pattern="[0-9]{3}" maxlength="3" inputmode="numeric" value="${esc(course.providerCode)}" required></label><p>Course code · ${esc(course.courseCode || "Assigned on save")}</p><label>Accredited CNE provider name<input name="providerName" maxlength="160" value="${esc(course.providerName)}" required></label><label>Delegated officer’s name<input name="officer" maxlength="160" value="${esc(course.officer)}" required></label><label>Officer’s title or position<input name="position" maxlength="160" value="${esc(course.position)}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
 }
 const upload = (label: string, kind: string) =>
   `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
@@ -537,10 +552,10 @@ function rosterRows() {
   const rows = filtered.slice(rosterPage * size, (rosterPage + 1) * size);
   return (
     table(
-      ["Participant", "Payment"],
+      ["Participant", "Payment", "Personal invitation"],
       rows.map(
         (p) =>
-          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td></tr>`,
+          `<tr><td>${personCell(p)}</td><td>${button(p.paid ? "Paid" : "Awaiting payment", "paid", "", `data-email="${esc(p.email)}" aria-label="Change payment status for ${esc(p.name)}"`)}</td><td>${!fileDemo ? button("Get personal link", "participantLink", "", `data-email="${esc(p.email)}"`) : ""}</td></tr>`,
       ),
       "No participants match this search.",
     ) + pager(filtered.length, rosterPage, "roster")
@@ -631,13 +646,13 @@ function evaluations() {
   )}${pager(n, reviewPage, "review")}`;
 }
 function certificates() {
-  return `<div class="notice">The provider decides eligibility. Attendance and evaluation are shown separately. This workspace issues sample copies while the provider confirms the certificate template and CNE points.</div><h2>Review participants</h2>${table(
-    ["Participant", "Attendance", "Evaluation", "Sample certificate"],
+  return `<div class="notice">Certificates are pre-approved for every enrolled participant. The participant’s professional profile supplies their printed name and registration numbers.</div><h2>Participant certificates</h2>${table(
+    ["Participant", "Attendance", "Evaluation", "Certificate"],
     course.people
       .slice(reviewPage * size, (reviewPage + 1) * size)
       .map(
         (p) =>
-          `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : `${p.minutes} min`}</td><td>${p.evaluated ? "Completed" : "Pending"}</td><td>${button(p.issued ? "View sample" : "Review & issue sample", p.issued ? "showCopy" : "issue", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
+          `<tr><td>${personCell(p)}</td><td>${p.minutes === null ? "Unrecorded" : `${p.minutes} min`}</td><td>${p.evaluated ? "Completed" : "Pending"}</td><td>${button("View certificate", "showCopy", "", `data-email="${esc(p.email)}"`)}</td></tr>`,
       ),
   )}${pager(course.people.length, reviewPage, "review")}`;
 }
@@ -657,9 +672,18 @@ function participantScreen() {
     return who.evaluated
       ? `<div class="card"><h2>Thank you for your feedback</h2><p>The evaluation for ${esc(who.name)} has been recorded.</p></div>`
       : `<form id="evaluationForm" class="formcard"><h2>How was the course?</h2><p class="muted small">Draft questions · 1 strongly disagree, 5 strongly agree. Responses are linked to your registration.</p>${questions.map((q, i) => `<fieldset style="border:0;padding:12px 0"><legend>${q}</legend><div class="ratings">${[1, 2, 3, 4, 5].map((v) => `<label>${v}<input type="radio" name="q${i}" value="${v}" required></label>`).join("")}</div></fieldset>`).join("")}<label>What could be improved? (optional)<textarea name="feedback" maxlength="1000"></textarea></label><button class="primary">Submit feedback</button></form>`;
-  if (!who.issued)
-    return `<p>${esc(who.name)} · Awaiting provider approval.</p>`;
-  return `<div class="public"><section class="certificate"><div>HKNurseBase CNE · Sample provider</div><h2 class="cert-title">Certificate of Attendance</h2><p>This sample recognises</p><p class="name">${esc(who.name)}</p><p>for attending</p><h3>${esc(course.course)}</h3><p>${esc(dateLabel())} · Online</p><strong>Sample only · Invalid for CNE claims</strong></section><p>${button("Print sample certificate", "print")}</p></div>`;
+  if (!who.numbers?.length || !course.issueDate || !course.courseCode)
+    return "<p>The certificate will be available once the participant profile and course certificate details are complete.</p>";
+  const from = new Date(course.date + "+08:00"),
+    to = new Date(from.getTime() + course.duration * 60000);
+  const format = (date: Date, opts: Intl.DateTimeFormatOptions) =>
+    date.toLocaleString("en-GB", { ...opts, timeZone: "Asia/Hong_Kong" });
+  const day = (d: Date) =>
+    format(d, { day: "2-digit", month: "short", year: "numeric" });
+  const time = (d: Date) =>
+    format(d, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const hours = Number((course.creditHours ?? course.duration / 60).toFixed(4));
+  return `<div class="public"><section class="certificate annex"><h2 class="cert-title">Certificate of Attendance</h2><p>This is to certify that</p><strong class="name">${esc(who.name)}</strong><p>NCHK registration / enrolment number(s) · ${esc(who.numbers.join(", "))}</p><p>has attended</p><h3>${esc(course.course)}</h3><p>Course code · ${esc(course.courseCode)}</p><p>organised by</p><h3>${esc(course.providerName)}</h3><p>held on</p><p>${day(from)} · ${time(from)} to ${day(from) !== day(to) ? day(to) + " " : ""}${time(to)} HKT</p><div class="cert-sign"><div>${esc(course.officer)}<br>${esc(course.position)}<br>${esc(course.providerName)}</div><div>CNE · ${hours} points / ${hours} hours<br>Date of issue · ${day(new Date(course.issueDate + "T12:00:00+08:00"))}</div></div></section><p>${button("Print certificate", "print")}</p></div>`;
 }
 function dialog(
   title: string,
@@ -813,13 +837,13 @@ async function handleAction(el: HTMLElement) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: "{}",
+            body: JSON.stringify({ email }),
           },
         );
         const url = new URL(path, location.origin).href;
         dialog(
           "Participant course link",
-          `<p>Learners can use this course link throughout the course. Each learner signs in with their registered email.</p><label>Course link<input id="participantURL" value="${esc(url)}" readonly></label>`,
+          `<p>Send this personal link to ${esc(email)}. They must sign in with that address.</p><label>Personal link<input id="participantURL" value="${esc(url)}" readonly></label>`,
           "Copy link",
           async () => {
             try {
@@ -981,18 +1005,6 @@ async function handleAction(el: HTMLElement) {
       );
       break;
     }
-    case "issue":
-      if (!p) break;
-      dialog(
-        "Review sample certificate",
-        `<p>${personCell(p)}</p><p>Attendance · ${p.minutes === null ? "Unrecorded" : p.minutes + " min"}<br>Evaluation · ${p.evaluated ? "Completed" : "Pending"}</p><p>Issuing makes the sample available in participant preview.</p>`,
-        "Approve sample copy",
-        () =>
-          save((c) => {
-            c.people.find((x) => x.email === email)!.issued = true;
-          }, "Sample certificate issued."),
-      );
-      break;
     case "showCopy":
       viewer = email;
       go("certificate");
@@ -1173,6 +1185,8 @@ $("#main").addEventListener("submit", async (e) => {
       return toast(
         "Enter the Cloudflare Stream iframe URL for your live input.",
       );
+    if (Number(f.get("creditHours")) > Number(f.get("duration")) / 60)
+      return toast("Creditable hours cannot exceed the course duration.");
     if (!title) return toast("Enter a course title.");
     if (zoom) {
       try {
@@ -1193,6 +1207,13 @@ $("#main").addEventListener("submit", async (e) => {
       (c) =>
         Object.assign(c, {
           course: title,
+          providerCode: String(f.get("providerCode")).trim(),
+          providerName: String(f.get("providerName")).trim(),
+          officer: String(f.get("officer")).trim(),
+          position: String(f.get("position")).trim(),
+          creditHours: f.get("creditHours")
+            ? Number(f.get("creditHours"))
+            : undefined,
           date: String(f.get("date")),
           duration: Number(f.get("duration")),
           instructions: String(f.get("instructions")),
@@ -1264,7 +1285,7 @@ window.addEventListener("popstate", () => {
 async function loadLearner(submission?: Record<string, string>) {
   setBusy(true);
   try {
-    const data = await request<LearnerView>(
+    let data = await request<LearnerView>(
       "/api/join/" + encodeURIComponent(learnerToken),
       submission
         ? {
@@ -1274,6 +1295,15 @@ async function loadLearner(submission?: Record<string, string>) {
           }
         : {},
     );
+    if (!data.person && !submission)
+      data = await request<LearnerView>(
+        "/api/join/" + encodeURIComponent(learnerToken),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "register" }),
+        },
+      );
     course = {
       ...data,
       people: data.person ? [{ ...data.person, minutes: null }] : [],
@@ -1284,6 +1314,7 @@ async function loadLearner(submission?: Record<string, string>) {
     $("#courseStatus").textContent = "Participant";
     $("#main").innerHTML =
       `<header class="head"><div><h1>${esc(course.course)}</h1><p class="metadata muted">${esc(dateLabel())} · ${course.duration} minutes</p></div><button id="refreshCourse">Refresh course</button></header>${timeline()}<div id="learnerError" class="message" role="alert" hidden></div>${participantScreen()}`;
+    void refreshMyQuestions();
     $("#refreshCourse").onclick = () => loadLearner();
   } catch (e) {
     const box = document.querySelector<HTMLElement>("#learnerError");

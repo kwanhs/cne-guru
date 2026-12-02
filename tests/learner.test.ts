@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { binding } from "../scripts/sqlite.ts";
 import { courseApi } from "../worker/api.ts";
 
-test("provider issues stable course link; learners see and change only their own stage-appropriate record", async () => {
+test("provider issues roster-bound invitations; learners see and change only their own stage-appropriate record", async () => {
   const local = new DatabaseSync(":memory:");
   for (const name of [
     "0000_courses",
@@ -26,6 +26,9 @@ test("provider issues stable course link; learners see and change only their own
       new URL("../db/classroom-questions.sql", import.meta.url),
       "utf8",
     ),
+  );
+  questions.exec(
+    readFileSync(new URL("../db/credentials.sql", import.meta.url), "utf8"),
   );
   const db = new CourseStore(
       binding(local),
@@ -52,7 +55,11 @@ test("provider issues stable course link; learners see and change only their own
         ...(body ? { body: JSON.stringify(body) } : {}),
       }),
       db,
-      { QUESTIONS_DB: binding(questions) },
+      {
+        QUESTIONS_DB: binding(questions),
+        CREDENTIALS_DB: binding(questions),
+        profile: { name: "Alice Nurse", numbers: ["RN-123", "EN-456"] },
+      },
     );
   const provider = (path: string, method?: string, body?: unknown) =>
     call(path, "owner", "owner@example.test", method, body);
@@ -67,16 +74,35 @@ test("provider issues stable course link; learners see and change only their own
     zoom: "https://zoom.us/j/123",
     streamPlayer:
       "https://customer-abc.cloudflarestream.com/" + "f".repeat(32) + "/iframe",
-    people: [],
+    providerCode: "010",
+    providerName: "Test provider",
+    officer: "Test Officer",
+    position: "Director",
+    creditHours: 1.5,
+    people: [
+      {
+        name: "Alice",
+        email: "alice@example.test",
+        paid: false,
+        minutes: null,
+        evaluated: false,
+        issued: false,
+      },
+    ],
   };
   assert.equal((await provider(lp, "POST", {})).status, 404);
   assert.equal(
     (await provider(cp, "PUT", { revision: 0, course })).status,
     200,
   );
-  const url = (await (await provider(lp, "POST", {})).json()).path,
+  const url = (
+      await (await provider(lp, "POST", { email: "alice@example.test" })).json()
+    ).path,
     api = "/api" + url;
-  assert.equal((await (await provider(lp, "POST", {})).json()).path, url);
+  assert.equal(
+    (await provider(lp, "POST", { email: "outsider@example.test" })).status,
+    422,
+  );
   assert.equal(
     (await call(lp, "outsider", "alice@example.test", "POST", {})).status,
     404,
@@ -123,7 +149,7 @@ test("provider issues stable course link; learners see and change only their own
   assert.equal(state.course.people.length, 1);
   assert.equal(state.revision, 2);
   const other = await (await call(api, "u2", "other@example.test")).json();
-  assert.equal(other.person, null);
+  assert.equal(other.person, undefined);
   assert.doesNotMatch(
     JSON.stringify(other),
     /Alice Nurse|alice@example|123|owner_id|people/,
@@ -141,7 +167,7 @@ test("provider issues stable course link; learners see and change only their own
   assert.equal((await (await alice()).json()).zoom, course.zoom);
   assert.equal(
     (await (await call(api, "u2", "other@example.test")).json()).zoom,
-    "",
+    undefined,
   );
   assert.equal(
     (
@@ -150,7 +176,7 @@ test("provider issues stable course link; learners see and change only their own
         ...intake,
       })
     ).status,
-    409,
+    403,
   );
   assert.equal(
     (await (await alice()).json()).streamPlayer,
@@ -213,10 +239,7 @@ test("provider issues stable course link; learners see and change only their own
   assert.ok(
     answers.some((q: { reply: string }) => q.reply === "A score of four."),
   );
-  assert.deepEqual(
-    await (await call(mine, "u2", "other@example.test")).json(),
-    [],
-  );
+  assert.equal((await call(mine, "u2", "other@example.test")).status, 403);
   const response = {
     q0: "4",
     q1: "5",
@@ -254,21 +277,20 @@ test("provider issues stable course link; learners see and change only their own
   };
   state.course.people.push(rosterPerson);
   await provider(cp, "PUT", state);
-  assert.equal(
-    (await (await call(api, "u3", "IMPORT@example.test")).json()).person.name,
-    "Imported Nurse",
-  );
+  assert.equal((await call(api, "u3", "import@example.test")).status, 403);
+  const own = await (
+    await provider(lp, "POST", { email: rosterPerson.email })
+  ).json();
+  assert.notEqual(own.path, url);
   await advance(3);
-  assert.equal((await (await alice()).json()).person.issued, false);
+  const released = await (await alice()).json();
+  assert.equal(released.person.issued, true);
+  assert.deepEqual(released.person.numbers, ["RN-123", "EN-456"]);
+  assert.equal(released.courseCode, "010-2027-00001");
+  assert.equal(released.creditHours, 1.5);
+  assert.ok(released.issueDate);
   assert.equal((await alice("evaluate", response)).status, 409);
-  state = await get();
-  state.course.people[0].issued = true;
-  await provider(cp, "PUT", state);
-  assert.equal((await (await alice()).json()).person.issued, true);
-  assert.equal(
-    (await (await call(api, "u4", "alice@example.test")).json()).person,
-    null,
-  );
+  assert.equal((await call(api, "u4", "alice@example.test")).status, 403);
   assert.equal((await call(cp, "u1", "alice@example.test")).status, 404);
   local.close();
 });

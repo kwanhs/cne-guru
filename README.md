@@ -17,7 +17,13 @@ Set `PARTICIPANT_ENCRYPTION_KEY` and `ACCOUNT_LOOKUP_KEY` as Worker secrets, eac
 
 Existing participant data is encrypted on first access. Page startup also upgrades up to ten legacy courses through the account status request. To upgrade all existing courses, temporarily configure `DATA_MIGRATION_TOKEN` and repeatedly POST to `/api/security/migrate` with `Authorization: Bearer <token>` until `processed` is zero, then remove that secret. This upgrades current database records. Historical database backups retain their original contents and follow the hosting provider's retention settings.
 
-New accounts use email and password. Email verification and password reset require an email delivery service. Until verification is configured, participants must enrol using their signed-in account to access the live room.
+New accounts use email and password. Email verification and password reset require an email delivery service. In **Participants**, generate a personal invitation for a roster entry and send it directly to that email address. The Worker checks the invitation, signed-in email, account binding and current roster. Older shared links are retired.
+
+Bind a separate D1 database as `CREDENTIALS_DB` and initialise it with `db/credentials.sql`. On first sign-in, users enter their full certificate name and one or more NCHK registration or enrolment numbers. Encrypted profile fields preserve the printable values. Keyed lookup values enforce uniqueness across accounts.
+
+In **Course setup**, enter the three-digit provider code, accredited provider name, delegated officer and position. The Worker assigns a five-digit event serial per provider and Hong Kong programme start year. Creditable hours default to duration divided by 60. Enter a lower value for breaks and other non-teaching time. Each creditable hour earns one point.
+
+Opening the certificates stage releases the entire enrolled roster together. A participant can complete their profile through their invitation and print the Annex K attendance certificate, including their registration numbers and the course issue date.
 
 ## Broadcast a course with Cloudflare Stream
 

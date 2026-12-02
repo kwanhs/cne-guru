@@ -993,3 +993,9 @@ footer {
   white-space: pre-wrap;
 }
 .classroom-frame { width: 100%; height: min(75vh, 48rem); border: 0; }
+
+.certificate.annex{margin:1rem auto;padding:clamp(1.5rem,6vw,4rem);border:6px double #994542;text-align:center;background:white;color:#191919;font-family:Georgia,serif;overflow-wrap:anywhere}
+.annex .cert-title{font-family:Georgia,serif;font-style:italic;font-weight:normal}
+.annex h3{margin:1.5em 0 .5em}
+.cert-sign{display:flex;justify-content:space-between;align-items:end;gap:1rem;text-align:left;margin-top:3rem;font-size:.9em}
+@media print{.certificate.annex{width:100%;margin:0;padding:12mm;box-sizing:border-box}.cert-sign{margin-top:12mm}}

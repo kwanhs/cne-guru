@@ -1,10 +1,16 @@
+import { invitePath, readInvitation } from "./invitations.ts";
+import type { Profile } from "./credentials.ts";
 import { enterClassroom, type ClassroomConfig } from "./classroom.ts";
 import { validPlayer } from "../shared/stream.ts";
 import type { Course, LearnerView, Participant } from "../shared/course.ts";
 import type { CourseStore } from "./store.ts";
 import type { CourseDatabase } from "./database.ts";
 
-type CourseConfig = ClassroomConfig & { QUESTIONS_DB?: CourseDatabase };
+type CourseConfig = ClassroomConfig & {
+  QUESTIONS_DB?: CourseDatabase;
+  CREDENTIALS_DB?: CourseDatabase;
+  profile?: Profile;
+};
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -60,6 +66,20 @@ function validCourse(c: unknown): c is Course {
     !validPlayer(c.streamPlayer)
   )
     return false;
+  if (
+    (c.providerCode !== undefined &&
+      (typeof c.providerCode !== "string" ||
+        !/^\d{3}$/.test(c.providerCode))) ||
+    [c.providerName, c.officer, c.position].some(
+      (v) => v !== undefined && !string(v, 160),
+    ) ||
+    (c.creditHours !== undefined &&
+      (typeof c.creditHours !== "number" ||
+        !Number.isFinite(c.creditHours) ||
+        c.creditHours < 0 ||
+        c.creditHours > c.duration / 60))
+  )
+    return false;
   if (!Array.isArray(c.people) || c.people.length > 2000) return false;
   const emails = new Set();
   return c.people.every((p: unknown) => {
@@ -101,11 +121,26 @@ export async function courseApi(
     url.pathname.startsWith("/api/my-questions/") &&
     request.method === "GET"
   ) {
-    const link = await db
-      .prepare("SELECT owner_id,course_id FROM participant_links WHERE token=?")
-      .bind(url.pathname.slice("/api/my-questions/".length))
-      .first<{ owner_id: string; course_id: string }>();
-    if (!link) return json([], 404);
+    const link = await readInvitation(
+      store,
+      url.pathname.slice("/api/my-questions/".length),
+    );
+    if (
+      !link ||
+      link.email !==
+        request.headers.get("oai-authenticated-user-email")?.toLowerCase()
+    )
+      return json(
+        { error: "This invitation belongs to another account." },
+        403,
+      );
+    const roster = await store.read(link.owner_id, link.course_id);
+    if (
+      !roster?.course.people.some(
+        (p) => p.email.toLowerCase() === link.email && p.learnerId === owner,
+      )
+    )
+      return json({ error: "Enrolment required." }, 403);
     if (!config.QUESTIONS_DB)
       return json({ error: "Question storage unavailable." }, 503);
     const { results } = await config.QUESTIONS_DB.prepare(
@@ -144,7 +179,7 @@ export async function courseApi(
   if (url.pathname.startsWith("/api/links/"))
     return participantLink(
       request,
-      db,
+      store,
       owner,
       url.pathname.slice("/api/links/".length),
     );
@@ -202,9 +237,60 @@ export async function courseApi(
       { error: "Check the course and participant details, then try again." },
       422,
     );
+  const c = edit.course;
+  delete c.courseCode;
+  if (c.providerCode) {
+    const registry = config.CREDENTIALS_DB;
+    if (!registry)
+      return json({ error: "Course code registry unavailable." }, 503);
+    const year = c.date.slice(0, 4);
+    await registry
+      .prepare(
+        `INSERT INTO course_codes(provider,year,serial,owner,course)
+      SELECT ?,?,COALESCE(MAX(serial),0)+1,?,? FROM course_codes WHERE provider=? AND year=?
+      ON CONFLICT(owner,course,provider,year) DO NOTHING`,
+      )
+      .bind(c.providerCode, year, owner, id, c.providerCode, year)
+      .run();
+    const code = await registry
+      .prepare(
+        "SELECT serial FROM course_codes WHERE owner=? AND course=? AND provider=? AND year=?",
+      )
+      .bind(owner, id, c.providerCode, year)
+      .first<{ serial: number }>();
+    if (!code || code.serial > 99999)
+      return json({ error: "No available course serial." }, 409);
+    c.courseCode =
+      c.providerCode + "-" + year + "-" + String(code.serial).padStart(5, "0");
+  }
+  if (
+    c.stage === 3 &&
+    (!c.courseCode ||
+      !c.providerName?.trim() ||
+      !c.officer?.trim() ||
+      !c.position?.trim())
+  )
+    return json(
+      {
+        error:
+          "Complete the provider code, provider name and delegated officer details in Course setup.",
+      },
+      422,
+    );
+  if (c.stage === 3) {
+    const previous = await store.read(owner, id);
+    c.issueDate =
+      previous?.course.issueDate ||
+      new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    for (const person of c.people) person.issued = true;
+  } else delete c.issueDate;
   const written = await store.write(owner, id, edit.revision, edit.course);
   return written
-    ? json({ revision: edit.revision + 1 })
+    ? json({
+        revision: edit.revision + 1,
+        courseCode: c.courseCode,
+        issueDate: c.issueDate,
+      })
     : json(
         {
           error:
@@ -222,42 +308,23 @@ function originWrite(request: Request) {
 }
 async function participantLink(
   request: Request,
-  db: CourseDatabase,
+  store: CourseStore,
   owner: string,
   id: string,
 ) {
   if (request.method !== "POST" || !originWrite(request))
     return json({ error: "Open the link from the provider workspace." }, 403);
   if (!courseKey.test(id)) return json({ error: "Course not found." }, 404);
-  await db
-    .prepare(
-      `INSERT INTO participant_links (token,owner_id,course_id)
-    SELECT ?,owner_id,course_id FROM courses WHERE owner_id=? AND course_id=?
-    ON CONFLICT(owner_id,course_id) DO NOTHING`,
-    )
-    .bind(crypto.randomUUID(), owner, id)
-    .run();
-  const link = await db
-    .prepare(
-      "SELECT token FROM participant_links WHERE owner_id=? AND course_id=?",
-    )
-    .bind(owner, id)
-    .first<{ token: string }>();
-  return link
-    ? json({ path: "/join/" + link.token })
-    : json({ error: "Save the course before creating its link." }, 404);
-}
-function learnerRecord(
-  people: Participant[],
-  subject: string,
-  email: string,
-  verified = true,
-) {
-  return people.findIndex(
-    (p) =>
-      p.learnerId === subject ||
-      (verified && !p.learnerId && p.email.toLowerCase() === email),
-  );
+  const row = await store.read(owner, id);
+  if (!row) return json({ error: "Course not found." }, 404);
+  const input = await request.json().catch(() => null);
+  const email =
+    typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  if (!row.course.people.some((p) => p.email.toLowerCase() === email))
+    return json({ error: "Choose an enrolled participant." }, 422);
+  return json({
+    path: await invitePath(store, { owner_id: owner, course_id: id, email }),
+  });
 }
 function learnerView(
   c: Course,
@@ -265,6 +332,13 @@ function learnerView(
   email: string,
 ): LearnerView {
   return {
+    providerCode: c.providerCode,
+    courseCode: c.courseCode,
+    providerName: c.providerName,
+    officer: c.officer,
+    position: c.position,
+    creditHours: c.creditHours,
+    issueDate: c.issueDate,
     course: c.course,
     date: c.date,
     duration: c.duration,
@@ -279,7 +353,8 @@ function learnerView(
           email: p.email,
           paid: p.paid,
           evaluated: p.evaluated,
-          issued: p.issued,
+          numbers: p.numbers,
+          issued: c.stage === 3,
         }
       : null,
   };
@@ -291,12 +366,6 @@ async function learnerApi(
   token: string,
   config: CourseConfig,
 ) {
-  if (
-    !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(
-      token,
-    )
-  )
-    return json({ error: "This course link is unavailable." }, 404);
   const email = (request.headers.get("oai-authenticated-user-email") || "")
     .trim()
     .toLowerCase();
@@ -305,19 +374,29 @@ async function learnerApi(
       { error: "Sign in with the email address used for this course." },
       401,
     );
-  const link = await store.db
-    .prepare("SELECT owner_id,course_id FROM participant_links WHERE token=?")
-    .bind(token)
-    .first<{ owner_id: string; course_id: string }>();
-  if (!link) return json({ error: "This course link is unavailable." }, 404);
-  const verified = request.headers.get("cne-email-verified") !== "false";
+  const link = await readInvitation(store, token);
+  if (!link)
+    return json(
+      { error: "Ask the provider for your personal invitation link." },
+      403,
+    );
+  if (link.email !== email)
+    return json({ error: "Sign in with the email on this invitation." }, 403);
   const load = () => store.read(link.owner_id, link.course_id);
   const row = await load();
-  if (!row) return json({ error: "This course link is unavailable." }, 404);
-  const course = row.course,
-    index = learnerRecord(course.people, subject, email, verified),
-    person = course.people[index];
-  if (request.method === "GET") return json(learnerView(course, person, email));
+  const member = (c: Course) =>
+    c.people.find(
+      (p) =>
+        p.email.toLowerCase() === email &&
+        (!p.learnerId || p.learnerId === subject),
+    );
+  if (!row || !member(row.course))
+    return json({ error: "Your account is outside this roster." }, 403);
+  const course = row.course;
+  const person = member(course)!;
+  const complete = person.learnerId === subject && !!person.numbers?.length;
+  if (request.method === "GET")
+    return json(learnerView(course, complete ? person : undefined, email));
   if (request.method !== "POST" || !originWrite(request))
     return json(
       { error: "Use the participant form to submit your details." },
@@ -330,6 +409,8 @@ async function learnerApi(
   try {
     body = JSON.parse(raw);
   } catch {}
+  if (!complete && (!record(body) || body.action !== "register"))
+    return json({ error: "Confirm your participant profile first." }, 403);
   if (record(body) && body.action === "classroom") {
     if (!person || course.stage !== 1)
       return json(
@@ -414,49 +495,21 @@ async function learnerApi(
     return json({ received: true });
   }
   if (record(body) && body.action === "register") {
-    if (person) return json(learnerView(course, person, email));
-    if (course.stage !== 0) return conflict();
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (
-      !name ||
-      name.length > 160 ||
-      typeof body.category !== "string" ||
-      !["Registered nurse", "Enrolled nurse", "Other"].includes(body.category)
-    )
-      return json(
-        { error: "Enter your certificate name and professional category." },
-        422,
-      );
-    const participant: Participant = {
-      name,
-      email,
-      learnerId: subject,
-      category: body.category,
-      paid: false,
-      minutes: null,
-      evaluated: false,
-      issued: false,
-    };
+    const profile = config.profile;
+    if (!profile)
+      return json({ error: "Complete your professional profile." }, 422);
     for (let attempt = 0; attempt < 5; attempt++) {
       const latest = await load();
-      if (!latest) return conflict();
-      if (learnerRecord(latest.course.people, subject, email, verified) >= 0)
-        break;
-      if (latest.course.stage !== 0 || latest.course.people.length >= 2000)
-        return conflict();
-      if (latest.course.people.some((p) => p.email.toLowerCase() === email))
-        return json(
-          {
-            error:
-              "Verify your email through the provider before accessing an existing registration.",
-          },
-          403,
-        );
-      latest.course.people.push(participant);
-      if (
-        new TextEncoder().encode(JSON.stringify(latest.course)).length > 1800000
-      )
-        return conflict();
+      const current = latest && member(latest.course);
+      if (!latest || !current)
+        return json({ error: "Your account is outside this roster." }, 403);
+      if (current.learnerId === subject && current.numbers?.length)
+        return json(learnerView(latest.course, current, email));
+      Object.assign(current, {
+        name: profile.name,
+        numbers: profile.numbers,
+        learnerId: subject,
+      });
       if (
         await store.write(
           link.owner_id,
@@ -465,8 +518,9 @@ async function learnerApi(
           latest.course,
         )
       )
-        break;
+        return json(learnerView(latest.course, current, email));
     }
+    return conflict();
   } else if (record(body) && body.action === "evaluate") {
     if (!person)
       return json(
@@ -495,10 +549,7 @@ async function learnerApi(
     for (let attempt = 0; attempt < 5; attempt++) {
       const latest = await load();
       if (!latest || latest.course.stage !== 2) return conflict();
-      const current =
-        latest.course.people[
-          learnerRecord(latest.course.people, subject, email, verified)
-        ];
+      const current = member(latest.course);
       if (!current)
         return json({ error: "Your account is outside this roster." }, 403);
       if (current.evaluated) break;
@@ -519,8 +570,7 @@ async function learnerApi(
   const latest = await load();
   if (!latest) return conflict();
   const current: Course = latest.course,
-    self =
-      current.people[learnerRecord(current.people, subject, email, verified)];
+    self = member(current);
   if (!self || (body.action === "evaluate" && !self.evaluated))
     return conflict();
   return json(learnerView(current, self, email));
