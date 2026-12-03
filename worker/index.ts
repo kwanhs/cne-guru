@@ -38,6 +38,8 @@ export default {
         },
       });
     if (path.startsWith("/api/")) {
+      const workspaceAuth = path.startsWith("/api/workspace-auth/");
+      const learnerAuth = path.startsWith("/api/auth/");
       try {
         const cipher = new ParticipantCipher(env.PARTICIPANT_ENCRYPTION_KEY);
         const store = new CourseStore(env.DB, cipher);
@@ -63,10 +65,10 @@ export default {
           env.ACCOUNT_LOOKUP_KEY,
           { learnerDb: env.DB },
         );
-        if (path.startsWith("/api/workspace-auth/"))
-          return workspaceAccess(request, staff, env.ORG_DB);
-        if (path.startsWith("/api/auth/") && path !== "/api/auth/profile")
-          return auth.handle(request);
+        if (workspaceAuth)
+          return await workspaceAccess(request, staff, env.ORG_DB);
+        if (learnerAuth && path !== "/api/auth/profile")
+          return await auth.handle(request);
         const learner =
           path === "/api/auth/profile" ||
           path === "/api/my-courses" ||
@@ -80,7 +82,12 @@ export default {
             { status: 401, headers: { "Cache-Control": "no-store" } },
           );
         if (path === "/api/auth/profile" && request.method !== "GET")
-          return createProfile(request, env.CREDENTIALS_DB, auth, identity.id);
+          return await createProfile(
+            request,
+            env.CREDENTIALS_DB,
+            auth,
+            identity.id,
+          );
         const profile = learner
           ? await getProfile(env.CREDENTIALS_DB, auth, identity.id)
           : null;
@@ -146,8 +153,11 @@ export default {
           );
         return Response.json(
           {
-            error:
-              "Course storage is temporarily unavailable. Please try again.",
+            error: workspaceAuth
+              ? "Workspace sign-in is temporarily unavailable. Please try again."
+              : learnerAuth
+                ? "Account service is temporarily unavailable. Please try again."
+                : "Course storage is temporarily unavailable. Please try again.",
           },
           { status: 503, headers: { "Cache-Control": "private, no-store" } },
         );
@@ -158,6 +168,7 @@ export default {
         path.startsWith("/enrol/") ||
         path === "/workspace/accounts" ||
         path === "/workspace/login" ||
+        path === "/login" ||
         path === "/workspace" ||
         path === "/" ||
         path === "/index.html" ||

@@ -3,29 +3,42 @@ interface Account {
   email: string;
   verified: boolean;
 }
-export const workspacePage = [
-  "/workspace",
-  "/workspace/login",
-  "/workspace/accounts",
-  "/workspace/settings",
-].includes(location.pathname);
+export const workspacePage =
+  (location.pathname === "/login" &&
+    new URLSearchParams(location.search).get("account") !== "learner") ||
+  [
+    "/workspace",
+    "/workspace/login",
+    "/workspace/accounts",
+    "/workspace/settings",
+  ].includes(location.pathname);
 const main = () => document.querySelector<HTMLElement>("#main")!;
 async function api(path: string, body?: Record<string, string>) {
+  const unavailable = workspacePage
+    ? "Workspace sign-in is temporarily unavailable. Please try again."
+    : "Account service is temporarily unavailable. Please try again.";
   const res = await fetch(
     (workspacePage ? "/api/workspace-auth/" : "/api/auth/") + path,
     {
       cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
       ...(body
         ? {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           }
         : {}),
     },
   );
-  const value = await res.json();
-  if (!res.ok) throw Error(value.error || "Account service unavailable.");
+  if (path === "login" && res.status === 401)
+    throw Error("Email or password is incorrect.");
+  const value = await res.json().catch(() => {
+    throw Error(unavailable);
+  });
+  if (!res.ok) throw Error(value?.error || unavailable);
   return value;
 }
 export async function requireAccount(): Promise<void> {
@@ -46,7 +59,7 @@ export async function requireAccount(): Promise<void> {
         logout.disabled = true;
         try {
           await api("logout", {});
-          location.reload();
+          location.replace(workspacePage ? "/login" : "/login?account=learner");
         } catch {
           logout.disabled = false;
           logout.textContent = "Retry sign out";
@@ -63,7 +76,10 @@ export async function requireAccount(): Promise<void> {
           await new Promise<void>(() => {});
         }
       }
-      if (location.pathname === "/workspace/login")
+      if (
+        location.pathname === "/login" ||
+        location.pathname === "/workspace/login"
+      )
         history.replaceState({}, "", "/workspace");
       return;
     }
@@ -93,6 +109,7 @@ export async function requireAccount(): Promise<void> {
         };
       });
     }
+    if (location.pathname === "/login") history.replaceState({}, "", "/");
     return;
   }
   document.querySelector("aside")!.setAttribute("hidden", "");
