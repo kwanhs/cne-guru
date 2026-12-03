@@ -3,6 +3,7 @@ import type { Identity } from "./auth.ts";
 import type { Profile } from "./credentials.ts";
 import { digest } from "./crypto.ts";
 import { invitePath } from "./invitations.ts";
+import type { CourseDatabase } from "./database.ts";
 
 const reply = (data: unknown, status = 200) =>
   Response.json(data, {
@@ -38,10 +39,10 @@ export async function enrolmentLink(
     ? reply({ path: "/enrol/" + link.token })
     : reply({ error: "Save the course first." }, 404);
 }
-export async function registrationDetails(store: CourseStore, token: string) {
+export async function registrationDetails(store: CourseStore, token: string, directory?: CourseDatabase) {
   const details = await store.db
     .prepare(
-      `SELECT c.title, json_extract(c.payload,'$.date') AS date,
+      `SELECT c.owner_id AS owner, c.title, json_extract(c.payload,'$.date') AS date,
     json_extract(c.payload,'$.duration') AS duration, json_extract(c.payload,'$.description') AS description,
     json_extract(c.payload,'$.providerName') AS provider, json_extract(c.payload,'$.courseCode') AS code,
     COALESCE(json_extract(c.payload,'$.creditHours'), json_extract(c.payload,'$.duration')/60.0) AS credits,
@@ -49,9 +50,15 @@ export async function registrationDetails(store: CourseStore, token: string) {
     JOIN courses c ON c.owner_id=l.owner_id AND c.course_id=l.course_id WHERE l.token=?`,
     )
     .bind(token)
-    .first<{ stage: number }>();
+    .first<{ stage: number; owner: string; provider: string | null }>();
   if (!details) return reply({ error: "Registration link unavailable." }, 404);
-  const { stage, ...fields } = details;
+  const { stage, owner, ...fields } = details;
+  if (stage !== 3 && directory) {
+    const org = await directory.prepare("SELECT name FROM organisations WHERE id=?")
+      .bind(owner)
+      .first<{ name: string }>();
+    if (org) fields.provider = org.name;
+  }
   return reply({ ...fields, open: stage === 0 });
 }
 export async function enrol(

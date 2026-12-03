@@ -21,24 +21,19 @@ New accounts use email and password. Email verification and password reset requi
 
 Bind a separate D1 database as `CREDENTIALS_DB` and initialise it with `db/credentials.sql`. On first sign-in, users enter their full certificate name and one or more NCHK registration or enrolment numbers. Encrypted profile fields preserve the printable values. Keyed lookup values enforce uniqueness across accounts.
 
-In **Course setup**, enter the three-digit provider code, accredited provider name, delegated officer and position. The Worker assigns a five-digit event serial per provider and Hong Kong programme start year. Creditable hours default to duration divided by 60. Enter a lower value for breaks and other non-teaching time. Each creditable hour earns one point.
+In **Organisation settings**, enter the organisation name, three-digit provider code, and delegated officer’s name and position. The organisation name is used as the accredited CNE provider name. Issued certificates retain the provider and officer details recorded at release.
+
+In **Course setup**, enter a unique course code or leave it blank to generate one using the provider code, Hong Kong programme start year and a five-digit serial. Creditable hours default to duration divided by 60. Enter a lower value for breaks and other non-teaching time. Each creditable hour earns one point.
 
 Opening the certificates stage releases the entire enrolled roster together. A participant can complete their profile through their invitation and print the Annex K attendance certificate, including their registration numbers and the course issue date.
-
-## Broadcast a course with Cloudflare Stream
-
-1. In your Cloudflare account, enable Stream and create a **live input** for the course. Copy its RTMPS URL and stream key into your encoder (for example, OBS Studio → Settings → Stream → Custom). Keep the ingest key in the encoder.
-2. In course setup, paste the live input's **player URL** in the form `https://customer-<code>.cloudflarestream.com/<live-input-uid>/iframe`. Save and preview the session. If desired, keep Zoom as a second joining option.
-3. Start streaming in the encoder, then advance the course to **Live session**. An enrolled participant can open or refresh their course link, watch the embedded player and submit a question. The provider's overview refreshes the queue every five seconds. Select **Mark answered live** after responding on air.
-4. Stop the encoder when the broadcast finishes and advance the course to evaluation. The app closes question submission and removes the player from new course views.
-
-The app restricts access to the live room by enrolment. The embedded video uses Cloudflare Stream's shareable playback URL. Configure allowed origins for your course domain in Stream. This integration requires playback with signed URLs disabled. It does not measure viewing time for attendance credit.
-
-Apply `drizzle/0003_live_questions.sql` after the existing D1 migrations before running the updated Worker. Question rows store plain text with course ownership, submission time and answered status. They do not store a participant identity. The GPT-hosted workspace is retired. GitHub is the source for development.
 
 ## Browser classroom
 
 During the live stage, the course owner selects **Open presenter classroom** and enrolled learners select **Join classroom**. The presenter can enable their microphone and camera and share a screen. Written questions continue in the course page. The webinar presenter and viewer roles are assigned server-side. Joining requires an authenticated course account.
+
+Courses with a previously saved Cloudflare Stream URL can still show that player to enrolled learners during the live session.
+
+Apply `drizzle/0003_live_questions.sql` after the existing D1 migrations before running the updated Worker. Legacy question rows store plain text with course ownership, submission time and answered status. They do not store a participant identity. The GPT-hosted workspace is retired. GitHub is the source for development.
 
 Create one Cloudflare Realtime SFU application and set the Worker variable `SFU_APP_ID` and secret `SFU_APP_SECRET`. The existing `drizzle/0004_classrooms.sql` table stores the current publisher session per course. The Worker negotiates WebRTC over the SFU HTTPS API. The presenter sends microphone audio and one video track capped at 950 kbps. When both sources are active, the presenter browser combines slides and camera side by side on that track. The presenter can open Participant questions in the classroom, send a written reply to the learner, or mark a question answered live. Bind a separate D1 database as `QUESTIONS_DB` and initialize it with `db/classroom-questions.sql` for new questions and replies. Earlier questions support marking answered live. Learners need no camera or microphone permission. If the presenter starts a fresh broadcast, learners can leave and rejoin to subscribe to it. Select **End broadcast** before moving the course to evaluation.
 
@@ -50,6 +45,8 @@ The Cloudflare operator bootstraps the first superadmin by running `pnpm exec ts
 
 ## Organisation workspaces and course enrolment
 
-Bind a separate D1 directory as `ORG_DB` and initialize it with `db/organisations.sql`. Superadmins create organisations and assign workspace administrator accounts. Workspace administrators share the course list of their assigned organisation and can edit its name in Organisation settings. Existing workspace administrators keep their previous course ownership key when first assigned a legacy organisation.
+Bind a separate D1 directory as `ORG_DB` and initialize it with `db/organisations.sql`. For an existing `ORG_DB`, apply `db/migrations/organisation-cne-settings.sql` once. Apply `drizzle/0005_unique_course_codes.sql` to the course database (`DB`) before releasing the updated Worker. The local preview applies both upgrades on startup.
+
+Superadmins create organisations and assign workspace administrator accounts. Workspace administrators share the course list and can edit Organisation settings. Existing workspace administrators keep their previous course ownership key when first assigned a legacy organisation.
 
 During enrolment, the organiser can copy **Create registration link** from the course overview. The public registration page displays the course description, provider, date, time, duration and CNE points when available. Selecting Register prompts the learner to sign in or create an account before enrolment. Their courses then appear in **Your courses**. An **individual webinar link** is tied to the enrolled learner's email and account. For preloaded rosters, the organiser can copy that link under **Participants** to connect the intended account.

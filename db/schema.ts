@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   integer,
   index,
@@ -14,8 +15,15 @@ export const courses = sqliteTable(
     title: text("title").notNull(),
     revision: integer("revision").notNull(),
     payload: text("payload").notNull(),
+    courseCodeKey: text("course_code_key").generatedAlwaysAs(
+      sql`nullif(lower(trim(json_extract(payload, '$.courseCode'))), '')`,
+      { mode: "virtual" },
+    ),
   },
-  (t) => [primaryKey({ columns: [t.ownerId, t.courseId] })],
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.courseId] }),
+    uniqueIndex("courses_course_code").on(t.courseCodeKey),
+  ],
 );
 
 export const participantLinks = sqliteTable(

@@ -45,6 +45,14 @@ const workspaceAccess = new DatabaseSync(
 workspaceAccess.exec(readFileSync("db/workspace-access.sql", "utf8"));
 const orgDb = new DatabaseSync(".sites-runtime/organisations.sqlite");
 orgDb.exec(readFileSync("db/organisations.sql", "utf8"));
+if (
+  !orgDb
+    .prepare("SELECT 1 FROM pragma_table_info('organisations') WHERE name='provider_code'")
+    .get()
+)
+  orgDb.exec(
+    `BEGIN; ${readFileSync("db/migrations/organisation-cne-settings.sql", "utf8")} COMMIT;`,
+  );
 const secretPath = ".sites-runtime/secrets.json";
 if (!existsSync(secretPath))
   writeFileSync(

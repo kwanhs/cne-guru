@@ -1,0 +1,2 @@
+ALTER TABLE `courses` ADD `course_code_key` text GENERATED ALWAYS AS (nullif(lower(trim(json_extract(payload, '$.courseCode'))), '')) VIRTUAL;--> statement-breakpoint
+CREATE UNIQUE INDEX `courses_course_code` ON `courses` (`course_code_key`);

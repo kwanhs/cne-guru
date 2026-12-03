@@ -5,6 +5,7 @@ import {
   enrolmentLink,
 } from "./enrolment.ts";
 import { organisation, organisationSettings } from "./organisations.ts";
+import type { Organisation } from "../shared/organisation.ts";
 import { workspaceAccess } from "./workspace-access.ts";
 import { getProfile, createProfile } from "./credentials.ts";
 import classroom from "../dist/classroom.html";
@@ -57,7 +58,7 @@ export default {
           );
         }
         if (path.startsWith("/api/enrol/") && request.method === "GET")
-          return registrationDetails(store, path.slice("/api/enrol/".length));
+          return await registrationDetails(store, path.slice("/api/enrol/".length), env.ORG_DB);
         const auth = new Auth(env.DB, cipher, env.ACCOUNT_LOOKUP_KEY);
         const staff = new Auth(
           env.WORKSPACE_DB,
@@ -112,6 +113,7 @@ export default {
             path.slice("/api/enrol/".length),
           );
         let owner = identity.id;
+        let org: Organisation | undefined;
         if (!learner) {
           const account = await staff.db
             .prepare("SELECT role FROM accounts WHERE id=?")
@@ -125,10 +127,10 @@ export default {
               },
               { status: 403 },
             );
-          const org = await organisation(env.ORG_DB, staff, identity);
+          org = await organisation(env.ORG_DB, staff, identity);
           owner = org.id;
           if (path === "/api/organisation")
-            return organisationSettings(request, env.ORG_DB, org);
+            return await organisationSettings(request, env.ORG_DB, org);
           if (path.startsWith("/api/enrolment-links/"))
             return enrolmentLink(
               request,
@@ -144,6 +146,7 @@ export default {
         return await courseApi(new Request(request, { headers }), store, {
           ...env,
           profile: profile ?? undefined,
+          organisation: org,
         });
       } catch (error) {
         if (error instanceof CourseSizeError)

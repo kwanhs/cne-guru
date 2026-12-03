@@ -54,7 +54,7 @@ export async function workspaceAccess(
       return reply({ error: "Enter an organisation name." }, 422);
     const id = crypto.randomUUID();
     await directory
-      .prepare("INSERT INTO organisations VALUES (?,?)")
+      .prepare("INSERT INTO organisations(id,name) VALUES (?,?)")
       .bind(id, name)
       .run();
     return reply({ id, name });

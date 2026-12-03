@@ -7,6 +7,7 @@ import type {
   ParticipantStatus,
   SavedCourse,
 } from "../shared/course.ts";
+import type { Organisation } from "../shared/organisation.ts";
 import { parseCsv, readReport, reconcile, type ReportRow } from "./report.ts";
 const learnerToken = location.pathname.startsWith("/join/")
   ? location.pathname.slice("/join/".length)
@@ -211,6 +212,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return value;
 }
 let offlineSaved: SavedCourse | null = null;
+type SavedDetails = Pick<
+  Course,
+  "providerCode" | "providerName" | "officer" | "position" | "courseCode" | "issueDate"
+> & { revision: number };
 async function getCourse(id: string): Promise<SavedCourse | null> {
   if (fileDemo) return offlineSaved;
   try {
@@ -224,7 +229,7 @@ async function putCourse(
   id: string,
   revision: number,
   data: Course,
-): Promise<{ revision: number; courseCode?: string; issueDate?: string }> {
+): Promise<SavedDetails> {
   if (!fileDemo)
     return request("/api/courses/" + id, {
       method: "PUT",
@@ -236,7 +241,7 @@ async function putCourse(
     throw Error("Course changed. Reload the latest version.");
   const saved = { revision: revision + 1, course: data };
   offlineSaved = saved;
-  return saved;
+  return { ...data, revision: saved.revision };
 }
 function fail(message: string) {
   $("#main").innerHTML =
@@ -281,11 +286,15 @@ async function save(
   let ok = false;
   try {
     change(next);
-    const result = await putCourse(courseId, base, next);
     if (next.stage === 3)
       for (const person of next.people) person.issued = true;
+    const result = await putCourse(courseId, base, next);
     next.courseCode = result.courseCode;
     next.issueDate = result.issueDate;
+    next.providerCode = result.providerCode;
+    next.providerName = result.providerName;
+    next.officer = result.officer;
+    next.position = result.position;
     course = next;
     rev = result.revision;
     ok = true;
@@ -293,10 +302,14 @@ async function save(
     // If a reply was lost, verify the stored edit before allowing a retry.
     try {
       const latest = await getCourse(courseId);
+      const edits = ({
+        providerCode, providerName, officer, position, issueDate, streamPlayer, courseCode, ...fields
+      }: Course) => fields;
       if (
         latest &&
         latest.revision === base + 1 &&
-        JSON.stringify(latest.course) === JSON.stringify(next)
+        (!next.courseCode || latest.course.courseCode === next.courseCode) &&
+        JSON.stringify(edits(latest.course)) === JSON.stringify(edits(next))
       ) {
         course = latest.course;
         rev = latest.revision;
@@ -515,7 +528,25 @@ document.addEventListener("input", (event) => {
   }
 });
 function setup() {
-  return `<form id="setup" class="formcard"><h2>Course details</h2><label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label><label>Course description for the registration page<textarea maxlength="4000" name="description">${esc(course.description)}</textarea></label><label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label><label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label><label>Creditable CNE hours<input type="number" step="any" min="0" name="creditHours" placeholder="${Number((course.duration / 60).toFixed(4))}" value="${course.creditHours ?? ""}"></label><p class="small">Leave blank to use the full duration. Enter teaching hours to exclude breaks. One hour earns one point.</p><label>Provider code<input name="providerCode" pattern="[0-9]{3}" maxlength="3" inputmode="numeric" value="${esc(course.providerCode)}" required></label><p>Course code · ${esc(course.courseCode || "Assigned on save")}</p><label>Accredited CNE provider name<input name="providerName" maxlength="160" value="${esc(course.providerName)}" required></label><label>Delegated officer’s name<input name="officer" maxlength="160" value="${esc(course.officer)}" required></label><label>Officer’s title or position<input name="position" maxlength="160" value="${esc(course.position)}" required></label><label>Cloudflare Stream player URL<input type="url" name="streamPlayer" value="${esc(course.streamPlayer)}" placeholder="https://customer-…cloudflarestream.com/…/iframe"></label><label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label><label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label><button class="primary">Save changes</button></form>`;
+  const codeHint = fileDemo
+    ? "Enter a course code."
+    : course.providerCode
+      ? "Leave blank to generate a code on save."
+      : 'To generate a course code, add a provider code in <a href="/workspace/settings">Organisation settings</a>.';
+  return `<form id="setup" class="formcard">
+    <h2>Course details</h2>
+    <label>Course title<input name="course" maxlength="160" value="${esc(course.course)}" required></label>
+    <label>Course code<input name="courseCode" maxlength="160" value="${esc(course.courseCode)}" aria-describedby="courseCodeHint"></label>
+    <p class="small" id="courseCodeHint">${codeHint}</p>
+    <label>Course description for the registration page<textarea maxlength="4000" name="description">${esc(course.description)}</textarea></label>
+    <label>Start date and time (Hong Kong)<input type="datetime-local" name="date" value="${esc(course.date)}" required></label>
+    <label>Duration in minutes<input type="number" name="duration" min="1" max="1440" value="${course.duration}" required></label>
+    <label>Creditable CNE hours<input type="number" step="any" min="0" name="creditHours" placeholder="${Number((course.duration / 60).toFixed(4))}" value="${course.creditHours ?? ""}"></label>
+    <p class="small">Leave blank to use the full duration. Enter teaching hours to exclude breaks. One hour earns one point.</p>
+    <label>Zoom meeting link<input type="url" name="zoom" value="${esc(course.zoom)}" placeholder="https://…zoom.us/j/…"></label>
+    <label>Payment instructions<textarea name="instructions" maxlength="4000">${esc(course.instructions)}</textarea></label>
+    <button class="primary">Save changes</button>
+  </form>`;
 }
 const upload = (label: string, kind: string) =>
   `<label class="upload">${label}<input class="fileinput" type="file" accept=".csv,text/csv" data-file="${kind}"></label>`;
@@ -1147,11 +1178,6 @@ $("#main").addEventListener("submit", async (e) => {
   if (form.id === "setup") {
     const title = String(f.get("course")).trim(),
       zoom = String(f.get("zoom")).trim();
-    const streamPlayer = String(f.get("streamPlayer") || "").trim();
-    if (streamPlayer && !validPlayer(streamPlayer))
-      return toast(
-        "Enter the Cloudflare Stream iframe URL for your live input.",
-      );
     if (Number(f.get("creditHours")) > Number(f.get("duration")) / 60)
       return toast("Creditable hours cannot exceed the course duration.");
     if (!title) return toast("Enter a course title.");
@@ -1175,10 +1201,7 @@ $("#main").addEventListener("submit", async (e) => {
         Object.assign(c, {
           course: title,
           description: String(f.get("description") || "").trim(),
-          providerCode: String(f.get("providerCode")).trim(),
-          providerName: String(f.get("providerName")).trim(),
-          officer: String(f.get("officer")).trim(),
-          position: String(f.get("position")).trim(),
+          courseCode: String(f.get("courseCode")).trim(),
           creditHours: f.get("creditHours")
             ? Number(f.get("creditHours"))
             : undefined,
@@ -1186,7 +1209,6 @@ $("#main").addEventListener("submit", async (e) => {
           duration: Number(f.get("duration")),
           instructions: String(f.get("instructions")),
           zoom,
-          streamPlayer,
         }),
       "Course details saved.",
     );
@@ -1402,7 +1424,7 @@ async function start() {
   }
   try {
     if (!fileDemo) {
-      const org = await request<{ name: string }>("/api/organisation");
+      const org = await request<Organisation>("/api/organisation");
       $("#orgName").textContent = org.name;
       document
         .querySelector(
@@ -1412,19 +1434,27 @@ async function start() {
         )
         ?.setAttribute("aria-current", "page");
       if (location.pathname === "/workspace/settings") {
-        $("#main").innerHTML =
-          `<h1>Organisation settings</h1><form class="formcard" id="organisationForm"><label>Organisation name<input name="name" maxlength="160" required value="${esc(org.name)}"></label><button class="primary">Save settings</button><p role="status"></p></form>`;
+        $("#main").innerHTML = `<h1>Organisation settings</h1>
+          <form class="formcard" id="organisationForm">
+            <div class="form-columns">
+              <label>Organisation name<input name="name" maxlength="160" required value="${esc(org.name)}"></label>
+              <label>Provider code<input name="providerCode" pattern="[0-9]{3}" maxlength="3" inputmode="numeric" value="${esc(org.providerCode)}"></label>
+            </div>
+            <label>Delegated officer’s name<input name="officer" maxlength="160" value="${esc(org.officer)}"></label>
+            <label>Delegated officer’s title or position<input name="position" maxlength="160" value="${esc(org.position)}"></label>
+            <button class="primary">Save settings</button>
+            <p role="status"></p>
+          </form>`;
         const form = $<HTMLFormElement>("#organisationForm");
         form.onsubmit = async (event) => {
           event.preventDefault();
-          const name = String(new FormData(form).get("name")).trim();
           try {
-            await request("/api/organisation", {
+            const saved = await request<Organisation>("/api/organisation", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name }),
+              body: JSON.stringify(formValues(new FormData(form))),
             });
-            $("#orgName").textContent = name;
+            $("#orgName").textContent = saved.name;
             form.querySelector("p")!.textContent = "Settings saved.";
           } catch (e) {
             form.querySelector("p")!.textContent = errorMessage(e);

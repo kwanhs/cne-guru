@@ -820,6 +820,16 @@ dialog {
 .formcard {
   max-width: 660px;
 }
+.form-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 16px;
+}
+@media (max-width: 560px) {
+  .form-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .selectcourse {
   margin: 0;
   font-weight: 400;

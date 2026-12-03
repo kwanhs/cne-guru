@@ -1,14 +1,14 @@
 import { invitePath, readInvitation } from "./invitations.ts";
 import type { Profile } from "./credentials.ts";
 import { enterClassroom, type ClassroomConfig } from "./classroom.ts";
-import { validPlayer } from "../shared/stream.ts";
-import type { Course, LearnerView, Participant } from "../shared/course.ts";
+import type { Course, CourseDetails, LearnerView, Participant } from "../shared/course.ts";
+import type { Organisation } from "../shared/organisation.ts";
 import type { CourseStore } from "./store.ts";
 import type { CourseDatabase } from "./database.ts";
 
 type CourseConfig = ClassroomConfig & {
   QUESTIONS_DB?: CourseDatabase;
-  CREDENTIALS_DB?: CourseDatabase;
+  organisation?: Organisation;
   profile?: Profile;
 };
 
@@ -61,19 +61,8 @@ function validCourse(c: unknown): c is Course {
   )
     return false;
   if (
-    c.streamPlayer !== undefined &&
-    c.streamPlayer !== "" &&
-    !validPlayer(c.streamPlayer)
-  )
-    return false;
-  if (
     (c.description !== undefined && !string(c.description, 4000)) ||
-    (c.providerCode !== undefined &&
-      (typeof c.providerCode !== "string" ||
-        !/^\d{3}$/.test(c.providerCode))) ||
-    [c.providerName, c.officer, c.position].some(
-      (v) => v !== undefined && !string(v, 160),
-    ) ||
+    (c.courseCode !== undefined && !string(c.courseCode, 160)) ||
     (c.creditHours !== undefined &&
       (typeof c.creditHours !== "number" ||
         !Number.isFinite(c.creditHours) ||
@@ -106,6 +95,15 @@ function validCourse(c: unknown): c is Course {
           p.minutes <= 10080))
     );
   });
+}
+
+function providerDetails(org?: Organisation, prior?: CourseDetails) {
+  return {
+    providerCode: (org?.providerCode ?? prior?.providerCode) || undefined,
+    providerName: org?.name ?? prior?.providerName,
+    officer: (org?.officer ?? prior?.officer) || undefined,
+    position: (org?.position ?? prior?.position) || undefined,
+  };
 }
 
 export async function courseApi(
@@ -206,6 +204,8 @@ export async function courseApi(
     return json({ error: "Course not found." }, 404);
   if (request.method === "GET") {
     const row = await store.read(owner, id);
+    if (row && config.organisation && !row.course.issueDate)
+      Object.assign(row.course, providerDetails(config.organisation, row.course));
     return row ? json(row) : json({ error: "Course not found." }, 404);
   }
   if (request.method !== "PUT")
@@ -238,67 +238,57 @@ export async function courseApi(
       { error: "Check the course and participant details, then try again." },
       422,
     );
+  const stale = () => json({
+    error: "This course changed in another tab. Reload the latest version before applying your edit.",
+  }, 409);
+  const previous = await store.readDetails(owner, id);
+  if ((previous?.revision ?? 0) !== edit.revision) return stale();
   const c = edit.course;
-  delete c.courseCode;
-  if (c.providerCode) {
-    const registry = config.CREDENTIALS_DB;
-    if (!registry)
-      return json({ error: "Course code registry unavailable." }, 503);
-    const year = c.date.slice(0, 4);
-    await registry
-      .prepare(
-        `INSERT INTO course_codes(provider,year,serial,owner,course)
-      SELECT ?,?,COALESCE(MAX(serial),0)+1,?,? FROM course_codes WHERE provider=? AND year=?
-      ON CONFLICT(owner,course,provider,year) DO NOTHING`,
-      )
-      .bind(c.providerCode, year, owner, id, c.providerCode, year)
-      .run();
-    const code = await registry
-      .prepare(
-        "SELECT serial FROM course_codes WHERE owner=? AND course=? AND provider=? AND year=?",
-      )
-      .bind(owner, id, c.providerCode, year)
-      .first<{ serial: number }>();
-    if (!code || code.serial > 99999)
-      return json({ error: "No available course serial." }, 409);
-    c.courseCode =
-      c.providerCode + "-" + year + "-" + String(code.serial).padStart(5, "0");
-  }
+  const details = providerDetails(
+    c.stage === 3 && previous?.course.issueDate ? undefined : config.organisation,
+    previous?.course,
+  );
+  Object.assign(c, details);
+  c.streamPlayer = previous?.course.streamPlayer;
+  const requestedCode = (c.courseCode ?? previous?.course.courseCode)?.trim();
+  const autoProvider = !requestedCode && c.providerCode;
   if (
     c.stage === 3 &&
-    (!c.courseCode ||
-      !c.providerName?.trim() ||
-      !c.officer?.trim() ||
-      !c.position?.trim())
+    (!c.providerName?.trim() || !c.officer?.trim() || !c.position?.trim())
   )
     return json(
       {
-        error:
-          "Complete the provider code, provider name and delegated officer details in Course setup.",
+        error: "Complete the delegated officer details in Organisation settings before releasing certificates.",
       },
       422,
     );
+  if (c.stage === 3 && !requestedCode && !autoProvider)
+    return json({ error: "Enter a course code in Course setup or add a provider code in Organisation settings." }, 422);
   if (c.stage === 3) {
-    const previous = await store.read(owner, id);
     c.issueDate =
       previous?.course.issueDate ||
       new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     for (const person of c.people) person.issued = true;
   } else delete c.issueDate;
-  const written = await store.write(owner, id, edit.revision, edit.course);
-  return written
-    ? json({
+  for (let attempt = 0; attempt < 5; attempt++) {
+    c.courseCode = autoProvider
+      ? await store.nextCourseCode(autoProvider, c.date.slice(0, 4))
+      : requestedCode || undefined;
+    if (autoProvider && !c.courseCode)
+      return json({ error: "No course serial is available for this provider and year. Enter a course code manually." }, 409);
+    if (await store.write(owner, id, edit.revision, c))
+      return json({
+        ...details,
         revision: edit.revision + 1,
         courseCode: c.courseCode,
         issueDate: c.issueDate,
-      })
-    : json(
-        {
-          error:
-            "This course changed in another tab. Reload the latest version before applying your edit.",
-        },
-        409,
-      );
+      });
+    if (!c.courseCode || !(await store.courseCodeInUse(c.courseCode, owner, id)))
+      return stale();
+    if (!autoProvider)
+      return json({ error: "That course code is already in use. Enter a different one or leave it blank to generate one." }, 409);
+  }
+  return json({ error: "Course codes were assigned at the same time. Try saving again." }, 409);
 }
 
 function originWrite(request: Request) {

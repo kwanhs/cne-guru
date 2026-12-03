@@ -13,6 +13,7 @@ test("provider issues roster-bound invitations; learners see and change only the
     "0000_courses",
     "0001_participant_links",
     "0003_live_questions",
+    "0005_unique_course_codes",
   ])
     local.exec(
       readFileSync(
@@ -26,9 +27,6 @@ test("provider issues roster-bound invitations; learners see and change only the
       new URL("../db/classroom-questions.sql", import.meta.url),
       "utf8",
     ),
-  );
-  questions.exec(
-    readFileSync(new URL("../db/credentials.sql", import.meta.url), "utf8"),
   );
   const db = new CourseStore(
       binding(local),
@@ -57,7 +55,10 @@ test("provider issues roster-bound invitations; learners see and change only the
       db,
       {
         QUESTIONS_DB: binding(questions),
-        CREDENTIALS_DB: binding(questions),
+        organisation: user === "owner" ? {
+          id: "owner", name: "Test provider", providerCode: "010",
+          officer: "Test Officer", position: "Director",
+        } : undefined,
         profile: { name: "Alice Nurse", numbers: ["RN-123", "EN-456"] },
       },
     );
@@ -74,10 +75,6 @@ test("provider issues roster-bound invitations; learners see and change only the
     zoom: "https://zoom.us/j/123",
     streamPlayer:
       "https://customer-abc.cloudflarestream.com/" + "f".repeat(32) + "/iframe",
-    providerCode: "010",
-    providerName: "Test provider",
-    officer: "Test Officer",
-    position: "Director",
     creditHours: 1.5,
     people: [
       {
@@ -91,8 +88,10 @@ test("provider issues roster-bound invitations; learners see and change only the
     ],
   };
   assert.equal((await provider(lp, "POST", {})).status, 404);
+  // Playback remains available for courses configured before the setup field was removed.
+  await db.write("owner", "sample", 0, course);
   assert.equal(
-    (await provider(cp, "PUT", { revision: 0, course })).status,
+    (await provider(cp, "PUT", { revision: 1, course })).status,
     200,
   );
   const url = (
@@ -147,7 +146,7 @@ test("provider issues roster-bound invitations; learners see and change only the
   const get = async () => await (await provider(cp)).json();
   let state = await get();
   assert.equal(state.course.people.length, 1);
-  assert.equal(state.revision, 2);
+  assert.equal(state.revision, 3);
   const other = await (await call(api, "u2", "other@example.test")).json();
   assert.equal(other.person, undefined);
   assert.doesNotMatch(
