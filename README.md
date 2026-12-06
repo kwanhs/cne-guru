@@ -50,3 +50,7 @@ Bind a separate D1 directory as `ORG_DB` and initialize it with `db/organisation
 Superadmins create organisations and assign workspace administrator accounts. Workspace administrators share the course list and can edit Organisation settings. Existing workspace administrators keep their previous course ownership key when first assigned a legacy organisation.
 
 During enrolment, the organiser can copy **Create registration link** from the course overview. The public registration page displays the course description, provider, date, time, duration and CNE points when available. Selecting Register prompts the learner to sign in or create an account before enrolment. Their courses then appear in **Your courses**. An **individual webinar link** is tied to the enrolled learner's email and account. For preloaded rosters, the organiser can copy that link under **Participants** to connect the intended account.
+
+### Zoom Webinar import validation
+
+The regression fixture in `tests/fixtures/zoom-webinar.csv` is synthetic. Before confirming compatibility with a current Zoom tenant, compare a recent anonymized organiser export with the fixture. Check the section titles and order, whether Other Attended has its own header, how hosts and panelists are identified, the Attended values for absentees, and the duration units and timestamp format for repeat joins. Import that export through **Choose Zoom CSV** and compare proposed minutes and unmatched rows with the organiser’s attendance record before applying it.

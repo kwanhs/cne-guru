@@ -66,8 +66,11 @@ const aliases = {
     "total duration (minutes)",
     "duration (mins)",
     "minutes attended",
+    "time in session (minutes)",
     "duration",
   ],
+  attended: ["attended"],
+  role: ["role", "participant role"],
   start: ["join time", "join date/time"],
   end: ["leave time", "leave date/time"],
 };
@@ -118,61 +121,85 @@ export function readReport(
   people: { email: string }[],
 ): ReportRow[] {
   const rows = parseCsv(text);
-  const header = rows.findIndex((row) => {
-    const h = columns(row);
-    return (
-      (h.name >= 0 || h.email >= 0) &&
-      (h.duration >= 0 || (h.start >= 0 && h.end >= 0))
-    );
+  // A flat Meetings report can have metadata before its participant header.
+  // Webinar reports have independent tables and column orders for each role.
+  const sections = rows.flatMap((row, index) => {
+    if (row.slice(1).some((cell) => cell.trim())) return [];
+    const title = norm(row[0]).replace(/:$/, "");
+    return /^(?:(?:host|panelist|panellist|attendee)s? details|other attended)$/.test(title)
+      ? [{ title, index }]
+      : [];
   });
-  if (header < 0)
-    throw Error(
-      "Use a Zoom participant report with a name or email and either Duration (minutes) or Join Time and Leave Time.",
-    );
-  const h = columns(rows[header]),
-    records = rows.slice(header + 1);
+  const tables = sections.length
+    ? sections.flatMap(({ title, index }, i) =>
+        /^(attendees? details|other attended)$/.test(title)
+          ? [{ title, rows: rows.slice(index + 1, sections[i + 1]?.index) }]
+          : [],
+      )
+    : [{ title: "participant report", rows }];
+  const byEmail = new Map(people.map((p) => [norm(p.email), p.email]));
+  const records: ReportRow[] = [];
+  for (const { title, rows: table } of tables) {
+    if (!table.length) continue;
+    const header = table.findIndex((row) => {
+      const h = columns(row);
+      return (
+        (h.name >= 0 || h.email >= 0) &&
+        (h.duration >= 0 || (h.start >= 0 && h.end >= 0))
+      );
+    });
+    if (header < 0 || (sections.length && header !== 0))
+      throw Error(
+        `Check the header in the Zoom ${title}. Include a name or email and either minutes or join and leave times.`,
+      );
+    const h = columns(table[header]);
+    for (const row of table.slice(header + 1)) {
+      const get = (k: keyof typeof aliases) => (row[h[k]] || "").trim();
+      if (
+        norm(get("attended")) === "no" ||
+        /^(?:co[- ]?host|host|panell?ist)$/.test(norm(get("role")))
+      ) continue;
+      const name = get("name"),
+        email = get("email"),
+        start = get("start"),
+        end = get("end"),
+        duration = get("duration");
+      const from = time(start),
+        to = time(end);
+      const interval: ReportRow["interval"] =
+        Number.isFinite(from) &&
+        Number.isFinite(to) &&
+        to >= from &&
+        to - from <= 7 * 86400000
+          ? [from, to]
+          : null;
+      const minutes =
+        /^\d+(?:\.\d+)?$/.test(duration) && +duration <= 10080 ? +duration : null;
+      const issue =
+        !name && !email
+          ? "Missing name and email"
+          : (start || end) && !interval
+            ? "Check join and leave times"
+            : !interval && minutes === null
+              ? "Missing or invalid duration"
+              : "";
+      records.push({
+        row: records.length + 1,
+        name,
+        email,
+        start,
+        end,
+        interval,
+        minutes,
+        issue,
+        target: byEmail.get(norm(email)) || "",
+        skip: false,
+      });
+    }
+  }
   if (!records.length || records.length > 30000)
     throw Error("Use a report with 1 to 30,000 attendance rows.");
-  const byEmail = new Map(people.map((p) => [norm(p.email), p.email]));
-  return records.map((row, i) => {
-    const get = (k: keyof typeof aliases) => (row[h[k]] || "").trim();
-    const name = get("name"),
-      email = get("email"),
-      start = get("start"),
-      end = get("end"),
-      duration = get("duration");
-    const from = time(start),
-      to = time(end);
-    const interval: ReportRow["interval"] =
-      Number.isFinite(from) &&
-      Number.isFinite(to) &&
-      to >= from &&
-      to - from <= 7 * 86400000
-        ? [from, to]
-        : null;
-    const minutes =
-      /^\d+(?:\.\d+)?$/.test(duration) && +duration <= 10080 ? +duration : null;
-    const issue =
-      !name && !email
-        ? "Missing name and email"
-        : (start || end) && !interval
-          ? "Check join and leave times"
-          : !interval && minutes === null
-            ? "Missing or invalid duration"
-            : "";
-    return {
-      row: i + 1,
-      name,
-      email,
-      start,
-      end,
-      interval,
-      minutes,
-      issue,
-      target: byEmail.get(norm(email)) || "",
-      skip: false,
-    };
-  });
+  return records;
 }
 export function reconcile(
   records: ReportRow[],

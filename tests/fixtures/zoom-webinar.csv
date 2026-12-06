@@ -1,0 +1,19 @@
+Webinar Attendance Report
+Topic,Webinar ID,Actual Duration (minutes)
+Synthetic training,00000000000,120
+Host Details
+User Email,Name,Duration (minutes)
+host@example.test,Host,120
+Attendee Details
+Attended,Name,User Email,Join Time,Leave Time,Time in Session (minutes)
+Yes,Amy,amy@example.test,2026-01-12 09:00,2026-01-12 11:00,120
+Yes,Ben,ben@example.test,2026-01-12 09:00,2026-01-12 09:50,50
+Yes,Ben,ben@example.test,2026-01-12 10:00,2026-01-12 11:00,60
+Yes,Carol,carol@example.test,,,30
+No,David,david@example.test,,,120
+Panelist Details
+Name,Time in Session (minutes),Email
+Panelist,120,panelist@example.test
+Other Attended
+Name,Time in Session (minutes)
+Amy,20
