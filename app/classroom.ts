@@ -1,4 +1,4 @@
-import { combineVideo } from "./combined-video.ts";
+import { classroomFrameRate, combineVideo } from "./combined-video.ts";
 import { presenterQuestions } from "./presenter-questions.ts";
 const params = new URLSearchParams(location.hash.slice(1));
 const join = params.get("join");
@@ -114,11 +114,17 @@ async function toggleSource(isScreen: boolean) {
       ? undefined
       : (isScreen
           ? await navigator.mediaDevices.getDisplayMedia({
-              video: { frameRate: 15 },
+              video: {
+                frameRate: { ideal: classroomFrameRate, max: classroomFrameRate },
+              },
               audio: false,
             })
           : await navigator.mediaDevices.getUserMedia({
-              video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+              video: {
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                frameRate: { ideal: classroomFrameRate, max: classroomFrameRate },
+              },
               audio: false,
             })
         ).getVideoTracks()[0];
@@ -197,7 +203,7 @@ start.onclick = async () => {
       const audio = peer.addTransceiver(microphone, { direction: "sendonly" });
       const video = peer.addTransceiver(standby, {
         direction: "sendonly",
-        sendEncodings: [{ maxBitrate: 950000 }],
+        sendEncodings: [{ maxBitrate: 1_800_000, maxFramerate: classroomFrameRate }],
       });
       sender = video.sender;
       const sdp = await localDescription(peer, await peer.createOffer());
